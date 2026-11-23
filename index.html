@@ -1,0 +1,664 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#141210">
+<title>Echoroom</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&family=IBM+Plex+Sans:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a field instrument — terse, confident, readable at arm's length
+   IDEA: a thermal rangefinder: near things glow hot, far things cool to violet
+   PICTURE: a live spinning point-cloud room on the home screen; the AR view itself in use
+   COLOUR+TYPE: warm graphite ground, inferno ramp, one hot orange accent; Chakra Petch readouts, Plex Sans body
+   LAYOUT: one column, thumbs at the bottom, numbers big at the top */
+:root{--bg:#141210;--panel:#1f1c19;--line:#3a342e;--ink:#f3ede5;--dim:#a99f93;--hot:#ff7a1a;--hot2:#fcd34d;--violet:#7c2d8e;
+--sat:env(safe-area-inset-top,0px);--sab:env(safe-area-inset-bottom,0px);color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.5 "IBM Plex Sans",system-ui,sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent}
+h1,h2,.num{font-family:"Chakra Petch",ui-monospace,monospace;font-weight:700;letter-spacing:.01em}
+button{font:600 16px/1 "IBM Plex Sans",system-ui,sans-serif;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:14px;min-height:48px;padding:0 16px;cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--hot2);outline-offset:2px}
+button.go{background:var(--hot);border-color:var(--hot);color:#1a0f05}
+button:active{transform:scale(.97)}
+button:disabled{opacity:.38;cursor:not-allowed;transform:none}
+input,select{font:16px "IBM Plex Sans",sans-serif;color:var(--ink);background:#100e0c;border:1px solid var(--line);border-radius:10px;min-height:46px;padding:0 12px;width:100%}
+label{display:block;font-size:14px;color:var(--dim);margin:14px 0 6px}
+#gl{position:fixed;inset:0;width:100%;height:100%;display:block}
+.screen{position:fixed;inset:0;padding:calc(20px + var(--sat)) 20px calc(20px + var(--sab));overflow-y:auto}
+
+/* home */
+#home{display:flex;flex-direction:column;gap:18px;max-width:560px;margin:0 auto}
+#hero{position:relative;flex:0 0 auto;height:min(46vh,380px);border-radius:22px;background:radial-gradient(120% 90% at 50% 100%,#2a1d14 0,#141210 70%);border:1px solid #2a2520;overflow:hidden}
+#hero canvas{position:absolute;inset:0;width:100%;height:100%}
+#hero .tag{position:absolute;left:16px;bottom:14px;font:500 13px "Chakra Petch",monospace;color:var(--dim)}
+h1{font-size:44px;line-height:1.05;margin:0}
+.lede{margin:0;color:var(--dim);max-width:34em}
+#support{font-size:14px;padding:10px 12px;border-radius:12px;background:#1b1815;border:1px solid var(--line);color:var(--dim)}
+#support.ok{color:#bef264;border-color:#3f4d1f}#support.bad{color:#fca5a5;border-color:#5a2626}
+.row{display:flex;gap:10px;flex-wrap:wrap}.row>button{flex:1 1 140px}
+.ramp{height:8px;border-radius:4px;background:linear-gradient(90deg,#fcffa4,#fca50a,#dd513a,#932667,#420a68)}
+.rampl{display:flex;justify-content:space-between;font-size:13px;color:var(--dim);margin-top:4px}
+
+/* AR overlay */
+#arui{position:fixed;inset:0;background:transparent;pointer-events:none;font-size:15px}
+#arui>*{pointer-events:auto}
+#readout{position:absolute;top:calc(12px + var(--sat));left:50%;transform:translateX(-50%);text-align:center;background:rgba(20,18,16,.72);backdrop-filter:blur(6px);border:1px solid rgba(255,255,255,.08);border-radius:18px;padding:8px 18px 10px;min-width:170px}
+#dist{font-size:40px;line-height:1.05;color:var(--hot2)}
+#distsub{font-size:13px;color:var(--dim)}
+#chips{position:absolute;top:calc(12px + var(--sat));right:12px;display:flex;flex-direction:column;gap:6px;align-items:flex-end}
+.chip{font:500 13px "Chakra Petch",monospace;background:rgba(20,18,16,.72);border-radius:999px;padding:6px 10px;white-space:nowrap}
+#map{position:absolute;top:calc(12px + var(--sat));left:12px;width:118px;height:118px;border-radius:16px;background:rgba(20,18,16,.72);border:1px solid rgba(255,255,255,.08)}
+#cross{position:absolute;left:50%;top:50%;width:44px;height:44px;margin:-22px 0 0 -22px;pointer-events:none!important}
+#cross::before,#cross::after{content:"";position:absolute;background:var(--hot2);box-shadow:0 0 0 1px rgba(0,0,0,.5)}
+#cross::before{left:21px;top:0;width:2px;height:44px}#cross::after{top:21px;left:0;height:2px;width:44px}
+#meas{position:absolute;left:12px;right:12px;bottom:calc(150px + var(--sab));display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+#meas .chip{font-size:15px}
+#bar{position:absolute;left:0;right:0;bottom:0;padding:12px 12px calc(12px + var(--sab));background:linear-gradient(transparent,rgba(20,18,16,.85) 35%);display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;align-items:end}
+#bar button{background:rgba(31,28,25,.88)}
+#markBtn{height:76px;border-radius:22px;background:var(--hot)!important;border-color:var(--hot);color:#1a0f05;font-size:18px}
+#bar .sm{min-height:44px;font-size:14px}
+
+/* review */
+#review{pointer-events:none;padding:0}
+#review>*{pointer-events:auto}
+#rtop{position:absolute;top:0;left:0;right:0;padding:calc(14px + var(--sat)) 16px 10px;background:linear-gradient(rgba(20,18,16,.9),transparent);display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+#rtop h2{margin:0;font-size:28px;line-height:1.1}
+#rtop p{margin:2px 0 0;color:var(--dim);font-size:14px}
+#panel{position:absolute;left:0;right:0;bottom:0;max-height:52vh;overflow-y:auto;background:var(--panel);border-top:1px solid var(--line);border-radius:22px 22px 0 0;padding:16px 16px calc(16px + var(--sab))}
+@media(min-width:900px){#panel{left:auto;top:0;width:400px;max-height:none;border-radius:0;border-left:1px solid var(--line);border-top:0;padding-top:calc(16px + var(--sat))}#rtop{right:400px}}
+.room{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:14px}
+.room div{background:#161412;border:1px solid var(--line);border-radius:14px;padding:10px}
+.room b{display:block;font:700 22px "Chakra Petch",monospace;color:var(--hot2);white-space:nowrap}
+.room span{font-size:13px;color:var(--dim)}
+.note{font-size:13px;color:var(--dim);margin:0 0 14px}
+ul.list{list-style:none;margin:0 0 14px;padding:0}
+ul.list li{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+ul.list li b{font-family:"Chakra Petch",monospace;white-space:nowrap}
+.seg{display:flex;border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-bottom:12px}
+.seg button{flex:1;border:0;border-radius:0;min-height:44px;background:transparent;color:var(--dim)}
+.seg button[aria-pressed=true]{background:#2d2621;color:var(--ink)}
+
+/* sheet + toast */
+.sheet{position:fixed;inset:auto 0 0 0;max-height:86vh;overflow-y:auto;background:var(--panel);border-top:1px solid var(--line);border-radius:22px 22px 0 0;padding:18px 18px calc(18px + var(--sab));z-index:20;pointer-events:auto;max-width:640px;margin:0 auto}
+.sheet h2{margin:0 0 6px;font-size:24px}
+.sheet img{width:100%;max-height:34vh;object-fit:contain;border-radius:14px;background:#000;margin:8px 0}
+.scrim{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:19;pointer-events:auto}
+.toast{position:fixed;left:50%;top:calc(110px + var(--sat));transform:translateX(-50%);background:#2b241f;border:1px solid var(--line);color:var(--ink);padding:10px 14px;border-radius:12px;z-index:30;font-size:15px;max-width:88vw;text-align:center;pointer-events:none}
+.spin{display:inline-block;width:18px;height:18px;border:3px solid var(--line);border-top-color:var(--hot);border-radius:50%;animation:sp 1s linear infinite;vertical-align:-4px;margin-right:8px}
+@keyframes sp{to{transform:rotate(1turn)}}
+@media(prefers-reduced-motion:reduce){.spin{animation:none}}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+</head>
+<body>
+<canvas id="gl" hidden></canvas>
+
+<section id="home" class="screen">
+  <div id="hero"><canvas id="heroCv"></canvas><div class="tag">near ▸ hot · far ▸ violet</div></div>
+  <h1>Echoroom</h1>
+  <p class="lede">Walk around a room and your Pixel draws it in 3D as you go. Point at anything for its distance, tap twice to measure, then export the scan.</p>
+  <div id="support">Checking AR support…</div>
+  <div class="row"><button class="go" id="startBtn" disabled>Start scanning</button></div>
+  <div class="row"><button id="demoBtn">Try a demo scan</button><button id="setBtn">Settings</button></div>
+  <div><div class="ramp"></div><div class="rampl"><span>0.3 m</span><span>distance</span><span>4.5 m</span></div></div>
+</section>
+
+<div id="arui" hidden>
+  <canvas id="map" width="236" height="236" aria-label="Top-down map"></canvas>
+  <div id="readout"><div id="dist" class="num">—</div><div id="distsub">aim at a surface</div></div>
+  <div id="chips"><div class="chip" id="ptsChip">0 pts</div><div class="chip" id="depthChip">depth …</div></div>
+  <div id="cross"></div>
+  <div id="meas"></div>
+  <div id="bar">
+    <div style="display:grid;gap:10px"><button class="sm" id="aiBtn">AI snap</button><button class="sm" id="undoBtn">Undo</button></div>
+    <button id="markBtn">Mark</button>
+    <div style="display:grid;gap:10px"><button class="sm" id="pauseBtn">Pause</button><button class="sm" id="doneBtn">Done</button></div>
+  </div>
+</div>
+
+<section id="review" class="screen" hidden>
+  <div id="rtop"><div><h2>Your scan</h2><p id="rstats"></p></div><button class="sm" id="rSetBtn">Settings</button></div>
+  <div id="panel">
+    <div id="roomBox"></div>
+    <div class="seg" id="colorSeg"><button data-c="dist">Color: distance</button><button data-c="height">Color: height</button></div>
+    <h2 style="font-size:20px;margin:4px 0">Measurements</h2>
+    <ul class="list" id="rlist"></ul>
+    <div class="row" style="margin-bottom:10px"><button class="go" id="plyBtn">Export 3D (.ply)</button><button id="copyBtn">Copy measurements</button></div>
+    <div class="row"><button id="photoBtn">AI: analyze a photo</button><button id="newBtn">New scan</button></div>
+    <input type="file" id="photoIn" accept="image/*" capture="environment" hidden>
+    <p class="note" style="margin-top:12px">Drag to orbit, pinch to zoom. Phone depth is good to a few centimeters, so double-check anything you're buying or cutting.</p>
+  </div>
+</section>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const store = { get(k, d) { try { return localStorage.getItem(k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
+const S = { units: store.get('er.units', 'm'), color: store.get('er.color', 'dist'), key: store.get('er.key', ''), model: store.get('er.model', 'gemini-flash-latest') };
+
+/* ---------- units ---------- */
+function fmt(m) {
+  if (!isFinite(m)) return '—';
+  if (S.units === 'ft') { const t = m * 39.3701; let f = Math.floor(t / 12), i = Math.round(t - f * 12); if (i === 12) { f++; i = 0; } return `${f}′ ${i}″`; }
+  return m < 1 ? `${Math.round(m * 100)} cm` : `${m.toFixed(2)} m`;
+}
+const fmtArea = a => S.units === 'ft' ? `${Math.round(a * 10.7639)} ft²` : `${a.toFixed(1)} m²`;
+
+/* ---------- color ramp (inferno: near = hot) ---------- */
+const STOPS = [[252,255,164],[252,165,10],[221,81,58],[147,38,103],[66,10,104]].map(c => c.map(v => v / 255));
+function ramp(t, o, i) {
+  t = Math.min(1, Math.max(0, t)) * (STOPS.length - 1);
+  const k = Math.min(STOPS.length - 2, Math.floor(t)), f = t - k, a = STOPS[k], b = STOPS[k + 1];
+  o[i] = a[0] + (b[0] - a[0]) * f; o[i + 1] = a[1] + (b[1] - a[1]) * f; o[i + 2] = a[2] + (b[2] - a[2]) * f;
+}
+
+/* ---------- point cloud store ---------- */
+const MAX = 300000, VOX = 0.03;
+const pos = new Float32Array(MAX * 3), col = new Float32Array(MAX * 3), dst = new Float32Array(MAX);
+let count = 0, minY = Infinity, maxY = -Infinity;
+const vox = new Set();
+const geo = new THREE.BufferGeometry();
+const posAttr = new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage);
+const colAttr = new THREE.BufferAttribute(col, 3).setUsage(THREE.DynamicDrawUsage);
+geo.setAttribute('position', posAttr); geo.setAttribute('color', colAttr); geo.setDrawRange(0, 0);
+const cloud = new THREE.Points(geo, new THREE.PointsMaterial({ size: 0.02, vertexColors: true, sizeAttenuation: true, transparent: true, opacity: 0.9, depthWrite: false }));
+cloud.frustumCulled = false;
+
+function colorOne(i) {
+  const t = S.color === 'dist' ? (dst[i] - 0.3) / 4.2 : 1 - (pos[i * 3 + 1] - minY) / Math.max(0.5, maxY - minY);
+  ramp(t, col, i * 3);
+}
+function addPoint(x, y, z, d) {
+  if (count >= MAX) return false;
+  const key = Math.floor(x / VOX) + ',' + Math.floor(y / VOX) + ',' + Math.floor(z / VOX);
+  if (vox.has(key)) return false;
+  vox.add(key);
+  const j = count * 3; pos[j] = x; pos[j + 1] = y; pos[j + 2] = z; dst[count] = d;
+  if (y < minY) minY = y; if (y > maxY) maxY = y;
+  colorOne(count); count++;
+  return true;
+}
+function flush(start) {
+  const n = count - start; if (n <= 0) return;
+  for (const a of [posAttr, colAttr]) { a.clearUpdateRanges(); a.addUpdateRange(start * 3, n * 3); a.needsUpdate = true; }
+  geo.setDrawRange(0, count);
+}
+function recolorAll() {
+  for (let i = 0; i < count; i++) colorOne(i);
+  colAttr.clearUpdateRanges(); colAttr.needsUpdate = true;
+}
+
+/* ---------- three setup ---------- */
+const canvas = $('gl');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: false });
+renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+renderer.setSize(innerWidth, innerHeight);
+renderer.xr.enabled = true;
+renderer.localClippingEnabled = true;
+renderer.xr.setReferenceSpaceType('local');
+const scene = new THREE.Scene();
+scene.add(cloud);
+const cam = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.01, 100);
+const controls = new OrbitControls(cam, canvas);
+controls.enableDamping = true; controls.enabled = false;
+
+const reticle = new THREE.Mesh(new THREE.RingGeometry(0.035, 0.05, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xfcd34d }));
+reticle.matrixAutoUpdate = false; reticle.visible = false; scene.add(reticle);
+
+const rubber = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]), new THREE.LineBasicMaterial({ color: 0xfcd34d, transparent: true, opacity: 0.7 }));
+rubber.visible = false; rubber.frustumCulled = false; scene.add(rubber);
+
+const PATHMAX = 6000, pathArr = new Float32Array(PATHMAX * 3); let pathN = 0;
+const pathGeo = new THREE.BufferGeometry(); pathGeo.setAttribute('position', new THREE.BufferAttribute(pathArr, 3)); pathGeo.setDrawRange(0, 0);
+const pathLine = new THREE.Line(pathGeo, new THREE.LineBasicMaterial({ color: 0x7dd3fc })); pathLine.frustumCulled = false; pathLine.visible = false; scene.add(pathLine);
+function addPath(p) { if (pathN >= PATHMAX) return; pathArr.set([p.x, p.y, p.z], pathN * 3); pathN++; pathGeo.attributes.position.needsUpdate = true; pathGeo.setDrawRange(0, pathN); }
+
+let roomBox = null;
+
+/* ---------- markers & measurements ---------- */
+const sphereGeo = new THREE.SphereGeometry(0.018, 16, 12), sphereMat = new THREE.MeshBasicMaterial({ color: 0xff7a1a });
+let pending = null; const meas = [];
+function makeLabel(text) {
+  const c = document.createElement('canvas'); c.width = 320; c.height = 112;
+  const tex = new THREE.CanvasTexture(c); paintLabel(c, tex, text);
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
+  s.scale.set(0.24, 0.084, 1); s.renderOrder = 10; s.userData.cv = c; s.userData.tex = tex; return s;
+}
+function paintLabel(c, tex, text) {
+  const g = c.getContext('2d'); g.clearRect(0, 0, c.width, c.height);
+  g.fillStyle = 'rgba(20,18,16,.88)'; g.beginPath(); g.roundRect(4, 4, c.width - 8, c.height - 8, 28); g.fill();
+  g.strokeStyle = '#ff7a1a'; g.lineWidth = 4; g.stroke();
+  g.fillStyle = '#fcd34d'; g.font = '700 58px "Chakra Petch", monospace'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(text, c.width / 2, c.height / 2 + 2); tex.needsUpdate = true;
+}
+function dot(p) { const m = new THREE.Mesh(sphereGeo, sphereMat); m.position.copy(p); scene.add(m); return m; }
+function addMarker(p) {
+  if (!pending) { pending = { p: p.clone(), mesh: dot(p) }; toast('Now aim at the second point'); renderMeas(); return; }
+  const a = pending.p, b = p.clone(), d = a.distanceTo(b);
+  const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([a, b]), new THREE.LineBasicMaterial({ color: 0xff7a1a })); line.frustumCulled = false; scene.add(line);
+  const label = makeLabel(fmt(d)); label.position.copy(a).add(b).multiplyScalar(0.5); label.position.y += 0.06; scene.add(label);
+  meas.push({ a, b, d, m1: pending.mesh, m2: dot(b), line, label }); pending = null; rubber.visible = false;
+  if (navigator.vibrate) try { navigator.vibrate(18); } catch {}
+  renderMeas();
+}
+function undo() {
+  if (pending) { scene.remove(pending.mesh); pending = null; rubber.visible = false; }
+  else if (meas.length) { const m = meas.pop(); for (const o of [m.m1, m.m2, m.line, m.label]) scene.remove(o); m.label.material.map.dispose(); }
+  else toast('Nothing to undo');
+  renderMeas();
+}
+function relabel() { for (const m of meas) paintLabel(m.label.userData.cv, m.label.userData.tex, fmt(m.d)); }
+function renderMeas() {
+  const recent = meas.slice(-3).map((m, i) => `<div class="chip">#${meas.length - Math.min(3, meas.length) + i + 1} · ${fmt(m.d)}</div>`).join('');
+  $('meas').innerHTML = recent + (pending ? '<div class="chip">● point A set</div>' : '');
+}
+
+/* ---------- toast & sheet (move into the visible root while in AR) ---------- */
+let mode = 'home';
+const root = () => mode === 'ar' ? $('arui') : document.body;
+let toastT;
+function toast(msg) {
+  let t = document.querySelector('.toast'); if (!t) { t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status'); }
+  root().appendChild(t); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, 2600);
+}
+function openSheet(html) {
+  closeSheet();
+  const sc = document.createElement('div'); sc.className = 'scrim'; sc.onclick = closeSheet;
+  const sh = document.createElement('div'); sh.className = 'sheet'; sh.setAttribute('role', 'dialog'); sh.innerHTML = html;
+  root().append(sc, sh); return sh;
+}
+function closeSheet() { document.querySelectorAll('.sheet,.scrim').forEach(e => e.remove()); }
+
+function openSettings() {
+  const sh = openSheet(`<h2>Settings</h2>
+    <label>Units</label><div class="seg" id="uSeg"><button data-u="m">Metric</button><button data-u="ft">Feet + inches</button></div>
+    <label for="kIn">Gemini API key (for AI snap)</label><input id="kIn" type="password" autocomplete="off" placeholder="Paste key from aistudio.google.com" value="${esc(S.key)}">
+    <label for="mIn">Gemini model</label><input id="mIn" value="${esc(S.model)}">
+    <p class="note" style="margin-top:10px">The key stays on this phone. Photos go to Google only when you tap an AI button.</p>
+    <div class="row"><button class="go" id="sSave">Save</button><button id="sClose">Close</button></div>`);
+  const seg = sh.querySelector('#uSeg'), mark = () => seg.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.u === S.units));
+  mark(); seg.onclick = e => { const u = e.target.dataset.u; if (u) { S.units = u; mark(); } };
+  sh.querySelector('#sClose').onclick = closeSheet;
+  sh.querySelector('#sSave').onclick = () => {
+    S.key = sh.querySelector('#kIn').value.trim(); S.model = sh.querySelector('#mIn').value.trim() || 'gemini-flash-latest';
+    store.set('er.units', S.units); store.set('er.key', S.key); store.set('er.model', S.model);
+    relabel(); renderMeas(); if (mode === 'review') renderReview(); closeSheet(); toast('Saved');
+  };
+}
+
+/* ---------- AR session ---------- */
+let session = null, refSpace = null, hitSrc = null, depthOn = false, glBinding = null, camAccess = false;
+let paused = false, lastSample = 0, lastPath = 0, lastUI = 0, lastMap = 0, lastRecolor = 0, aiPending = false;
+const camPos = new THREE.Vector3(), camFwd = new THREE.Vector3(), _q = new THREE.Quaternion(), _v = new THREE.Vector3();
+const target = { valid: false, p: new THREE.Vector3(), src: '' };
+const centerPt = new THREE.Vector3();
+
+async function startAR() {
+  clearScan();
+  const ui = $('arui'); ui.hidden = false; mode = 'ar';
+  const base = { requiredFeatures: ['hit-test'], optionalFeatures: ['dom-overlay', 'camera-access'], domOverlay: { root: ui } };
+  try {
+    try {
+      session = await navigator.xr.requestSession('immersive-ar', { ...base, optionalFeatures: [...base.optionalFeatures, 'depth-sensing'],
+        depthSensing: { usagePreference: ['cpu-optimized'], dataFormatPreference: ['luminance-alpha', 'float32'] } });
+    } catch (e) { session = await navigator.xr.requestSession('immersive-ar', base); }
+  } catch (e) { ui.hidden = true; mode = 'home'; toast('Could not start AR: ' + e.message); return; }
+  const feats = session.enabledFeatures || [];
+  depthOn = feats.includes('depth-sensing') && session.depthUsage === 'cpu-optimized';
+  camAccess = feats.includes('camera-access');
+  $('depthChip').textContent = depthOn ? 'depth ● on' : 'depth ○ off';
+  scene.background = null; canvas.hidden = false; $('home').hidden = true; $('review').hidden = true;
+  controls.enabled = false; pathLine.visible = false; if (roomBox) roomBox.visible = false;
+  session.addEventListener('end', onEnd);
+  session.addEventListener('select', () => doMark());
+  await renderer.xr.setSession(session);
+  refSpace = renderer.xr.getReferenceSpace();
+  try { const viewer = await session.requestReferenceSpace('viewer'); hitSrc = await session.requestHitTestSource({ space: viewer }); }
+  catch { hitSrc = null; toast('Surface detection unavailable; using depth only'); }
+  if (camAccess && window.XRWebGLBinding) try { glBinding = new XRWebGLBinding(session, renderer.getContext()); } catch { glBinding = null; }
+  for (const m of meas) m.label.scale.set(0.24, 0.084, 1);
+  cam.clearViewOffset(); cloud.material.clippingPlanes = [];
+  toast(depthOn ? 'Walk slowly and sweep the walls' : 'Depth off on this browser: mapping from surfaces only');
+}
+function onEnd() {
+  session = null; hitSrc = null; glBinding = null; reticle.visible = false; rubber.visible = false;
+  if (pending) { scene.remove(pending.mesh); pending = null; }
+  $('arui').hidden = true; closeSheet();
+  setTimeout(showReview, 50);   // let three.js finish leaving XR first
+}
+$('arui').addEventListener('beforexrselect', e => { if (e.target.closest('button,.sheet,.scrim,#map,.chip')) e.preventDefault(); });
+
+function doMark() {
+  if (!target.valid) { toast('Aim the crosshair at a surface first'); return; }
+  addMarker(target.p);
+}
+
+/* depth sampling */
+const GX = 40, GY = 24, grid = new Float32Array(GX * GY);
+function unproject(view, u, v, d, out) {
+  const P = view.projectionMatrix, M = view.transform.matrix;
+  const nx = 2 * u - 1, ny = 1 - 2 * v, vx = d * (nx + P[8]) / P[0], vy = d * (ny + P[9]) / P[5], vz = -d;
+  return out.set(M[0] * vx + M[4] * vy + M[8] * vz + M[12], M[1] * vx + M[5] * vy + M[9] * vz + M[13], M[2] * vx + M[6] * vy + M[10] * vz + M[14]);
+}
+function readDepth(di, u, v) { try { return di.getDepthInMeters(u, v); } catch { return 0; } }
+function sampleDepth(view, di) {
+  const start = count, ox = Math.random(), oy = Math.random();
+  for (let j = 0; j < GY; j++) for (let i = 0; i < GX; i++) grid[j * GX + i] = readDepth(di, (i + ox) / GX, (j + oy) / GY);
+  for (let j = 0; j < GY; j++) for (let i = 0; i < GX; i++) {
+    const d = grid[j * GX + i]; if (!(d > 0.25 && d < 5)) continue;
+    const tol = 0.08 * d + 0.02, at = (a, b) => (a < 0 || b < 0 || a >= GX || b >= GY) ? d : grid[b * GX + a];
+    if (Math.abs(at(i - 1, j) - d) > tol && Math.abs(at(i + 1, j) - d) > tol) continue;   // flying-pixel filter
+    if (Math.abs(at(i, j - 1) - d) > tol && Math.abs(at(i, j + 1) - d) > tol) continue;
+    unproject(view, (i + ox) / GX, (j + oy) / GY, d, _v);
+    addPoint(_v.x, _v.y, _v.z, d);
+  }
+  flush(start);
+}
+
+/* camera snapshot for AI */
+function grabCamera(view) {
+  if (!glBinding || !view.camera) return null;
+  const gl = renderer.getContext(), w = view.camera.width, h = view.camera.height;
+  let px = null;
+  try {
+    const tex = glBinding.getCameraImage(view.camera);
+    const prev = gl.getParameter(gl.FRAMEBUFFER_BINDING), fb = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE) { px = new Uint8ClampedArray(w * h * 4); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px); }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, prev); gl.deleteFramebuffer(fb);
+  } catch { px = null; }
+  renderer.resetState();
+  if (!px) return null;
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const img = new ImageData(w, h), row = w * 4;
+  for (let y = 0; y < h; y++) img.data.set(px.subarray((h - 1 - y) * row, (h - y) * row), y * row);   // flip GL rows
+  c.getContext('2d').putImageData(img, 0, 0);
+  return shrink(c);
+}
+function shrink(src) {
+  const k = Math.min(1, 1024 / Math.max(src.width, src.height)), c = document.createElement('canvas');
+  c.width = Math.round(src.width * k); c.height = Math.round(src.height * k);
+  c.getContext('2d').drawImage(src, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', 0.82);
+}
+
+/* ---------- frame loop ---------- */
+function loop(t, frame) {
+  if (frame && session) {
+    const pose = frame.getViewerPose(refSpace);
+    if (pose) {
+      const view = pose.views[0], tp = pose.transform.position, q = pose.transform.orientation;
+      camPos.set(tp.x, tp.y, tp.z); camFwd.set(0, 0, -1).applyQuaternion(_q.set(q.x, q.y, q.z, q.w));
+      target.valid = false;
+      if (hitSrc) {
+        const hs = frame.getHitTestResults(hitSrc), hp = hs.length ? hs[0].getPose(refSpace) : null;
+        reticle.visible = !!hp;
+        if (hp) { const m = hp.transform.matrix; reticle.matrix.fromArray(m); target.p.set(m[12], m[13], m[14]); target.valid = true; target.src = 'surface'; }
+      }
+      let di = null;
+      if (depthOn) { try { di = frame.getDepthInformation(view); } catch { di = null; } }
+      if (di) {
+        const d = readDepth(di, 0.5, 0.5);
+        if (d > 0.2 && d < 8) {
+          unproject(view, 0.5, 0.5, d, centerPt);
+          // trust depth when something sits in front of the detected plane
+          if (!target.valid || centerPt.distanceTo(camPos) < target.p.distanceTo(camPos) - 0.12) { target.p.copy(centerPt); target.valid = true; target.src = 'depth'; }
+        }
+      }
+      const tracking = !pose.emulatedPosition;
+      if (!paused && tracking && t - lastSample > 110) {
+        lastSample = t;
+        if (di) sampleDepth(view, di);
+        else if (target.valid) { const s = count; addPoint(target.p.x, target.p.y, target.p.z, target.p.distanceTo(camPos)); flush(s); }
+      }
+      if (tracking && t - lastPath > 250) { lastPath = t; if (!pathN || _v.fromArray(pathArr, (pathN - 1) * 3).distanceTo(camPos) > 0.05) addPath(camPos); }
+      if (S.color === 'height' && t - lastRecolor > 2000) { lastRecolor = t; recolorAll(); }
+      if (pending && target.valid) { rubber.geometry.setFromPoints([pending.p, target.p]); rubber.visible = true; }
+      if (aiPending) { aiPending = false; const url = grabCamera(view); if (url) analyze(url, depthContext(view, di)); else toast('Camera image unavailable here. Use "AI: analyze a photo" after you finish'); }
+      if (t - lastUI > 100) {
+        lastUI = t;
+        $('dist').textContent = target.valid ? fmt(target.p.distanceTo(camPos)) : '—';
+        $('distsub').textContent = !tracking ? 'tracking lost: move slowly' : target.valid ? (target.src === 'depth' ? 'to object ahead' : 'to surface') : 'aim at a surface';
+        $('ptsChip').textContent = `${count.toLocaleString()} pts${paused ? ' · paused' : ''}`;
+      }
+      if (t - lastMap > 400) { lastMap = t; drawMap(); }
+    }
+  } else if (mode === 'review') controls.update();
+  renderer.render(scene, cam);
+}
+renderer.setAnimationLoop(loop);
+
+function depthContext(view, di) {
+  const P = view.projectionMatrix, fov = 2 * Math.atan(1 / P[0]) * 180 / Math.PI;
+  let rows = [];
+  if (di) for (let j = 0; j < 5; j++) { const r = []; for (let i = 0; i < 5; i++) { const d = readDepth(di, (i + .5) / 5, (j + .5) / 5); r.push(d > 0 ? d.toFixed(2) : 'n/a'); } rows.push(r.join(' ')); }
+  return `Camera horizontal field of view: ${fov.toFixed(0)} degrees. ` +
+    (target.valid ? `The crosshair at image center points at something ${target.p.distanceTo(camPos).toFixed(2)} m away. ` : '') +
+    (rows.length ? `Measured depth in meters on a 5x5 grid (rows top to bottom, columns left to right):\n${rows.join('\n')}` : 'No depth grid available.');
+}
+
+/* ---------- mini-map (top-down, walls band only) ---------- */
+function drawMap() {
+  const cv = $('map'), g = cv.getContext('2d'), W = cv.width, H = cv.height; g.clearRect(0, 0, W, H);
+  let x0 = camPos.x - 1, x1 = camPos.x + 1, z0 = camPos.z - 1, z1 = camPos.z + 1;
+  const step = Math.max(1, Math.floor(count / 4000)), lo = camPos.y - 1.1, hi = camPos.y + 0.5, idx = [];
+  for (let i = 0; i < count; i += step) { const y = pos[i * 3 + 1]; if (y < lo || y > hi) continue; const x = pos[i * 3], z = pos[i * 3 + 2]; idx.push(i); if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; }
+  const pad = 14, s = Math.min((W - pad * 2) / (x1 - x0), (H - pad * 2) / (z1 - z0)), ox = (W - (x1 - x0) * s) / 2, oz = (H - (z1 - z0) * s) / 2;
+  const X = x => ox + (x - x0) * s, Z = z => oz + (z - z0) * s;
+  for (const i of idx) { g.fillStyle = `rgb(${col[i * 3] * 255 | 0},${col[i * 3 + 1] * 255 | 0},${col[i * 3 + 2] * 255 | 0})`; g.fillRect(X(pos[i * 3]) - 1, Z(pos[i * 3 + 2]) - 1, 2.4, 2.4); }
+  if (pathN > 1) { g.strokeStyle = '#7dd3fc'; g.lineWidth = 2; g.beginPath(); for (let k = 0; k < pathN; k++) { const px = X(pathArr[k * 3]), pz = Z(pathArr[k * 3 + 2]); k ? g.lineTo(px, pz) : g.moveTo(px, pz); } g.stroke(); }
+  const a = Math.atan2(camFwd.z, camFwd.x), cx = X(camPos.x), cz = Z(camPos.z);
+  g.fillStyle = '#ff7a1a'; g.beginPath(); g.moveTo(cx + Math.cos(a) * 13, cz + Math.sin(a) * 13); g.lineTo(cx + Math.cos(a + 2.4) * 8, cz + Math.sin(a + 2.4) * 8); g.lineTo(cx + Math.cos(a - 2.4) * 8, cz + Math.sin(a - 2.4) * 8); g.closePath(); g.fill();
+}
+
+/* ---------- AR buttons ---------- */
+$('markBtn').onclick = doMark;
+$('undoBtn').onclick = undo;
+$('pauseBtn').onclick = () => { paused = !paused; $('pauseBtn').textContent = paused ? 'Resume' : 'Pause'; toast(paused ? 'Capture paused. Measuring still works' : 'Capturing'); };
+$('doneBtn').onclick = () => session && session.end();
+$('aiBtn').onclick = () => {
+  if (!S.key) { toast('Add your Gemini key in Settings (home or review screen)'); return; }
+  if (!camAccess) { toast('This browser blocks the camera inside AR. Use "AI: analyze a photo" after you finish'); return; }
+  aiPending = true;
+};
+
+/* ---------- room estimate: best-fit rotated box ---------- */
+function pct(a, q) { return a[Math.min(a.length - 1, Math.max(0, Math.floor(q * (a.length - 1))))]; }
+function roomEstimate() {
+  if (count < 400) return null;
+  const step = Math.max(1, Math.floor(count / 8000)), xs = [], zs = [], ys = [];
+  for (let i = 0; i < count; i += step) { xs.push(pos[i * 3]); ys.push(pos[i * 3 + 1]); zs.push(pos[i * 3 + 2]); }
+  let best = null;
+  for (let deg = 0; deg < 90; deg += 1.5) {
+    const th = deg * Math.PI / 180, c = Math.cos(th), s = Math.sin(th), A = new Float32Array(xs.length), B = new Float32Array(xs.length);
+    for (let k = 0; k < xs.length; k++) { A[k] = xs[k] * c + zs[k] * s; B[k] = -xs[k] * s + zs[k] * c; }
+    A.sort(); B.sort();
+    const a0 = pct(A, .02), a1 = pct(A, .98), b0 = pct(B, .02), b1 = pct(B, .98), area = (a1 - a0) * (b1 - b0);
+    if (!best || area < best.area) best = { area, th, a0, a1, b0, b1 };
+  }
+  ys.sort((p, q) => p - q);
+  const y0 = pct(ys, .01), y1 = pct(ys, .99), L = best.a1 - best.a0, Wd = best.b1 - best.b0;
+  return { ...best, y0, y1, L: Math.max(L, Wd), W: Math.min(L, Wd), H: y1 - y0 };
+}
+function drawRoomBox(r) {
+  if (roomBox) { scene.remove(roomBox); roomBox.geometry.dispose(); roomBox = null; }
+  if (!r) return;
+  const c = Math.cos(r.th), s = Math.sin(r.th), P = (a, b, y) => new THREE.Vector3(a * c - b * s, y, a * s + b * c);
+  const cs = [[r.a0, r.b0], [r.a1, r.b0], [r.a1, r.b1], [r.a0, r.b1]], v = [];
+  for (let k = 0; k < 4; k++) { const [a, b] = cs[k], [a2, b2] = cs[(k + 1) % 4]; v.push(P(a, b, r.y0), P(a2, b2, r.y0), P(a, b, r.y1), P(a2, b2, r.y1), P(a, b, r.y0), P(a, b, r.y1)); }
+  roomBox = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(v), new THREE.LineBasicMaterial({ color: 0xff7a1a, transparent: true, opacity: 0.55 }));
+  scene.add(roomBox);
+}
+
+/* ---------- review ---------- */
+let room = null;
+function showReview() {
+  mode = 'review'; $('home').hidden = true; $('review').hidden = false; canvas.hidden = false;
+  scene.background = new THREE.Color(0x141210); pathLine.visible = true;
+  renderer.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix();
+  room = roomEstimate(); drawRoomBox(room);
+  const c = new THREE.Vector3(); let span = 3;
+  if (count) {
+    const b = new THREE.Box3(); for (let i = 0; i < count; i += Math.max(1, count / 5000 | 0)) b.expandByPoint(_v.fromArray(pos, i * 3));
+    b.getCenter(c); span = Math.max(2, b.getSize(_v).length());
+  }
+  // dollhouse view: hide the ceiling so you can look in from above
+  cloud.material.clippingPlanes = room ? [new THREE.Plane(new THREE.Vector3(0, -1, 0), room.y1 - 0.12)] : [];
+  const hfov = 2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) * cam.aspect);
+  const dist = (span * 0.55) / Math.tan(Math.min(hfov, THREE.MathUtils.degToRad(cam.fov)) / 2);
+  controls.target.copy(c); cam.position.copy(c).add(new THREE.Vector3(0.45, 0.8, 0.75).normalize().multiplyScalar(dist)); cam.lookAt(c);
+  controls.enabled = true; controls.update();
+  for (const m of meas) m.label.scale.set(0.6, 0.21, 1);
+  renderReview(); fitView();
+}
+function fitView() {
+  // keep the model centered in the area the bottom panel doesn't cover
+  const W = innerWidth, H = innerHeight, panel = $('panel');
+  const cover = W < 900 && !$('review').hidden ? panel.offsetHeight : 0;
+  cover ? cam.setViewOffset(W, H, 0, cover / 2, W, H) : cam.clearViewOffset();
+}
+function renderReview() {
+  $('rstats').textContent = `${count.toLocaleString()} points · ${meas.length} measurement${meas.length === 1 ? '' : 's'}`;
+  $('roomBox').innerHTML = room && room.L > 0.8 && room.W > 0.8
+    ? `<div class="room"><div><b>${fmt(room.L)}</b><span>length</span></div><div><b>${fmt(room.W)}</b><span>width</span></div><div><b>${fmt(room.H)}</b><span>height</span></div></div>
+       <p class="note">Room ≈ ${fmtArea(room.L * room.W)} floor, estimated from the walls you swept (orange box). Sweep every wall and the ceiling for a better fit.</p>`
+    : `<p class="note">Not enough walls captured for a room estimate. Next time, sweep each wall slowly from about 1–2 m away.</p>`;
+  $('rlist').innerHTML = meas.length ? meas.map((m, i) => `<li><span>Measurement ${i + 1}</span><b>${fmt(m.d)}</b></li>`).join('') : '<li><span>No measurements. Tap Mark twice during a scan.</span></li>';
+  $('colorSeg').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.c === S.color));
+}
+$('colorSeg').onclick = e => { const c = e.target.dataset.c; if (!c) return; S.color = c; store.set('er.color', c); recolorAll(); renderReview(); };
+$('rSetBtn').onclick = openSettings; $('setBtn').onclick = openSettings;
+$('newBtn').onclick = () => { if (navigator.xr && $('startBtn').disabled === false) startAR(); else { clearScan(); showHome(); } };
+
+function download(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500); }
+const stamp = () => new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
+$('plyBtn').onclick = () => {
+  if (!count) { toast('No points to export'); return; }
+  const parts = [`ply\nformat ascii 1.0\ncomment Echoroom scan, meters, Y up\nelement vertex ${count}\nproperty float x\nproperty float y\nproperty float z\nproperty uchar red\nproperty uchar green\nproperty uchar blue\nend_header\n`];
+  let chunk = '';
+  for (let i = 0; i < count; i++) {
+    const j = i * 3;
+    chunk += `${pos[j].toFixed(4)} ${pos[j + 1].toFixed(4)} ${pos[j + 2].toFixed(4)} ${col[j] * 255 | 0} ${col[j + 1] * 255 | 0} ${col[j + 2] * 255 | 0}\n`;
+    if (chunk.length > 65536) { parts.push(chunk); chunk = ''; }
+  }
+  parts.push(chunk); download(new Blob(parts, { type: 'application/octet-stream' }), `echoroom-${stamp()}.ply`); toast('Saved .ply to Downloads');
+};
+$('copyBtn').onclick = async () => {
+  const lines = ['Echoroom scan ' + new Date().toLocaleString()];
+  if (room && room.L > 0.8) lines.push(`Room approx ${fmt(room.L)} x ${fmt(room.W)}, height ${fmt(room.H)}, floor ${fmtArea(room.L * room.W)}`);
+  meas.forEach((m, i) => lines.push(`Measurement ${i + 1}: ${fmt(m.d)}`));
+  const txt = lines.join('\n');
+  try { await navigator.clipboard.writeText(txt); toast('Copied'); } catch { openSheet(`<h2>Measurements</h2><pre style="white-space:pre-wrap">${esc(txt)}</pre><button id="cx">Close</button>`).querySelector('#cx').onclick = closeSheet; }
+};
+$('photoBtn').onclick = () => { if (!S.key) { openSettings(); toast('Add your Gemini key first'); return; } $('photoIn').click(); };
+$('photoIn').onchange = e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  const img = new Image(); img.onload = () => { const url = shrink(img); URL.revokeObjectURL(img.src); analyze(url, 'No depth data for this photo. Use typical object sizes and visible references (doors are about 2.03 m tall, standard outlets sit ~0.3 m above the floor) to estimate scale.'); };
+  img.onerror = () => toast('Could not read that image'); img.src = URL.createObjectURL(f);
+};
+
+/* ---------- Gemini ---------- */
+async function analyze(dataURL, ctx) {
+  const sh = openSheet(`<h2>AI snapshot</h2><img alt="Captured view" src="${dataURL}"><div id="aiOut"><p><span class="spin"></span>Looking at the room…</p></div><button id="aiClose" style="width:100%;margin-top:10px">Close</button>`);
+  sh.querySelector('#aiClose').onclick = closeSheet;
+  const out = sh.querySelector('#aiOut');
+  const prompt = `You help measure rooms. Identify the main objects and surfaces in this photo (furniture, doors, windows, appliances, walls). For each, estimate its real-world width and height in meters and its distance from the camera, using the depth data below when available.\n${ctx}\nReply with JSON only: {"room":"one short sentence describing the space","objects":[{"name":"","width_m":0,"height_m":0,"distance_m":0,"confidence":"low|medium|high"}],"tip":"one short tip to scan or measure this space better"}. Max 8 objects.`;
+  try {
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(S.model)}:generateContent`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': S.key },
+      body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }, { inline_data: { mime_type: 'image/jpeg', data: dataURL.split(',')[1] } }] }], generationConfig: { responseMimeType: 'application/json', temperature: 0.2 } })
+    });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(j.error?.message || `HTTP ${res.status}`);
+    const txt = (j.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join('').replace(/^\s*```(json)?|```\s*$/g, '');
+    const r = JSON.parse(txt);
+    const objs = Array.isArray(r.objects) ? r.objects : [];
+    const n = v => typeof v === 'number' && v > 0 ? fmt(v) : '—';
+    out.innerHTML = `<p>${esc(r.room)}</p><ul class="list">${objs.map(o => `<li><span>${esc(o.name)} <span style="color:var(--dim);font-size:13px">· ${esc(o.confidence || '')}</span></span><b>${n(o.width_m)} × ${n(o.height_m)}</b></li>`).join('') || '<li><span>No objects found</span></li>'}</ul>${r.tip ? `<p class="note">Tip: ${esc(r.tip)}</p>` : ''}<p class="note">AI sizes are estimates. Use Mark for real measurements.</p>`;
+  } catch (e) {
+    out.innerHTML = `<p style="color:#fca5a5">AI request failed: ${esc(e.message)}</p><p class="note">Check your key and model name in Settings.</p>`;
+  }
+}
+
+/* ---------- scan reset, demo ---------- */
+function clearScan() {
+  count = 0; vox.clear(); minY = Infinity; maxY = -Infinity; geo.setDrawRange(0, 0);
+  pathN = 0; pathGeo.setDrawRange(0, 0);
+  while (meas.length) { const m = meas.pop(); for (const o of [m.m1, m.m2, m.line, m.label]) scene.remove(o); }
+  if (pending) { scene.remove(pending.mesh); pending = null; }
+  drawRoomBox(null); paused = false; $('pauseBtn').textContent = 'Pause'; renderMeas();
+}
+function demoRoom(n, L = 4.3, W = 3.6, H = 2.5) {
+  const r = (a, b) => a + Math.random() * (b - a), out = [];
+  for (let k = 0; k < n; k++) {
+    const u = Math.random(); let p;
+    if (u < .16) p = [r(-L/2, L/2), 0, r(-W/2, W/2)];
+    else if (u < .24) p = [r(-L/2, L/2), H, r(-W/2, W/2)];
+    else if (u < .40) p = [r(-L/2, L/2), r(0, H), -W/2];
+    else if (u < .54) p = [r(-L/2, L/2), r(0, H), W/2];
+    else if (u < .66) p = [-L/2, r(0, H), r(-W/2, W/2)];
+    else if (u < .66 + .02) p = [L/2, r(0, 2.03), r(.6, 1.5)].map((v, i) => i === 0 ? v - .02 : v);   // door frame
+    else if (u < .78) p = [L/2, r(0, H), r(-W/2, W/2)];
+    else if (u < .91) { const f = Math.random(); p = f < .45 ? [r(-1, 1), .45, r(-W/2 + .1, -W/2 + .9)] : f < .8 ? [r(-1, 1), r(.45, .9), -W/2 + .12] : [r(-1, 1), r(0, .45), -W/2 + .9]; }
+    else p = [r(-.05, .85), .46, r(.15, .65)];
+    out.push(p.map(v => v + r(-.01, .01)));
+  }
+  return out;
+}
+function loadDemo() {
+  clearScan();
+  const eye = 1.4;
+  for (const [x, y, z] of demoRoom(42000)) addPoint(x, y - eye, z, Math.hypot(x, y - eye, z));
+  flush(0);
+  for (let k = 0; k <= 60; k++) { const a = k / 60 * Math.PI * 2; addPath(new THREE.Vector3(Math.cos(a) * 1.1, 0, Math.sin(a) * 0.8)); }
+  const W = 3.6;
+  addMarker(new THREE.Vector3(-1, .9 - eye, -W / 2 + .12)); addMarker(new THREE.Vector3(1, .9 - eye, -W / 2 + .12));
+  addMarker(new THREE.Vector3(-.05, .46 - eye, .4)); addMarker(new THREE.Vector3(.85, .46 - eye, .4));
+  closeSheet(); document.querySelectorAll('.toast').forEach(t => t.hidden = true);
+  showReview(); toast('Demo scan: a 4.3 × 3.6 m living room');
+}
+$('demoBtn').onclick = loadDemo;
+$('startBtn').onclick = startAR;
+
+/* ---------- home hero: spinning point room ---------- */
+const hero = $('heroCv'), heroPts = demoRoom(2600).map(([x, y, z]) => [x, y - 1.25, z]);
+let heroRaf = 0;
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+function drawHero(t) {
+  const W = hero.clientWidth, H = hero.clientHeight, dpr = Math.min(2, devicePixelRatio);
+  if (hero.width !== W * dpr) { hero.width = W * dpr; hero.height = H * dpr; }
+  const g = hero.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  const a = still ? 0.7 : t / 6000, c = Math.cos(a), s = Math.sin(a), f = Math.min(W, H) * 0.95, tilt = 0.42, ct = Math.cos(tilt), st = Math.sin(tilt), o = [0, 0, 0];
+  const proj = heroPts.map(([x, y, z]) => { const rx = x * c - z * s, rz = x * s + z * c, ry = y * ct - rz * st, rz2 = y * st + rz * ct + 6.2; return [W / 2 + rx * f / rz2, H * 0.52 - ry * f / rz2, rz2]; }).sort((p, q) => q[2] - p[2]);
+  for (const [px, py, d] of proj) { ramp((d - 4) / 4.4, o, 0); g.fillStyle = `rgb(${o[0] * 255 | 0},${o[1] * 255 | 0},${o[2] * 255 | 0})`; const r = 2.6 - d * 0.2; g.fillRect(px - r / 2, py - r / 2, r, r); }
+  if (!still && mode === 'home') heroRaf = requestAnimationFrame(drawHero);
+}
+function showHome() { mode = 'home'; $('home').hidden = false; $('review').hidden = true; canvas.hidden = true; controls.enabled = false; cancelAnimationFrame(heroRaf); heroRaf = requestAnimationFrame(drawHero); }
+showHome();
+
+/* ---------- support check ---------- */
+(async () => {
+  const el = $('support');
+  if (!window.isSecureContext) { el.className = 'bad'; el.textContent = 'AR needs an https:// address. Host this file (see setup steps) and open it in Chrome.'; return; }
+  if (!navigator.xr) { el.className = 'bad'; el.textContent = 'This browser has no WebXR. Open it in Chrome on your Pixel. The demo still works here.'; return; }
+  let ok = false; try { ok = await navigator.xr.isSessionSupported('immersive-ar'); } catch {}
+  if (ok) { el.className = 'ok'; el.textContent = 'AR ready. Depth mapping turns on when the scan starts.'; $('startBtn').disabled = false; }
+  else { el.className = 'bad'; el.textContent = 'AR not available. Install or update "Google Play Services for AR", then reload in Chrome.'; }
+})();
+
+addEventListener('resize', () => {
+  if (renderer.xr.isPresenting) return;
+  renderer.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix();
+  if (mode === 'review') fitView();
+});
+}
+</script>
+</body>
+</html>

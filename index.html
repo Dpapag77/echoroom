@@ -92,13 +92,13 @@ ul.list li b{font-family:"Chakra Petch",monospace;white-space:nowrap}
 @keyframes sp{to{transform:rotate(1turn)}}
 @media(prefers-reduced-motion:reduce){.spin{animation:none}}
 </style>
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/"}}</script>
 </head>
 <body>
 <canvas id="gl" hidden></canvas>
 
 <section id="home" class="screen">
-  <div id="hero"><canvas id="heroCv"></canvas><div class="tag">near ▸ hot · far ▸ violet</div></div>
+  <div id="hero"><canvas id="heroCv"></canvas><div class="tag">near ▸ hot · far ▸ violet · v1.1</div></div>
   <h1>Echoroom</h1>
   <p class="lede">Walk around a room and your Pixel draws it in 3D as you go. Point at anything for its distance, tap twice to measure, then export the scan.</p>
   <div id="support">Checking AR support…</div>
@@ -295,13 +295,14 @@ function openSettings() {
 
 /* ---------- AR session ---------- */
 let session = null, refSpace = null, hitSrc = null, depthOn = false, glBinding = null, camAccess = false;
+let startErr = '', loopErrs = 0;
 let paused = false, lastSample = 0, lastPath = 0, lastUI = 0, lastMap = 0, lastRecolor = 0, aiPending = false;
 const camPos = new THREE.Vector3(), camFwd = new THREE.Vector3(), _q = new THREE.Quaternion(), _v = new THREE.Vector3();
 const target = { valid: false, p: new THREE.Vector3(), src: '' };
 const centerPt = new THREE.Vector3();
 
 async function startAR() {
-  clearScan();
+  clearScan(); startErr = ''; loopErrs = 0;
   const ui = $('arui'); ui.hidden = false; mode = 'ar';
   const base = { requiredFeatures: ['hit-test'], optionalFeatures: ['dom-overlay', 'camera-access'], domOverlay: { root: ui } };
   try {
@@ -318,7 +319,9 @@ async function startAR() {
   controls.enabled = false; pathLine.visible = false; if (roomBox) roomBox.visible = false;
   session.addEventListener('end', onEnd);
   session.addEventListener('select', () => doMark());
-  await renderer.xr.setSession(session);
+  try { await renderer.xr.setSession(session); }
+  catch (e) { startErr = 'Could not start the 3D view: ' + e.message; const s = session; if (s) s.end().catch(() => {}); return; }
+  if (!session) return;
   refSpace = renderer.xr.getReferenceSpace();
   try { const viewer = await session.requestReferenceSpace('viewer'); hitSrc = await session.requestHitTestSource({ space: viewer }); }
   catch { hitSrc = null; toast('Surface detection unavailable; using depth only'); }
@@ -331,7 +334,9 @@ function onEnd() {
   session = null; hitSrc = null; glBinding = null; reticle.visible = false; rubber.visible = false;
   if (pending) { scene.remove(pending.mesh); pending = null; }
   $('arui').hidden = true; closeSheet();
-  setTimeout(showReview, 50);   // let three.js finish leaving XR first
+  setTimeout(() => {   // let three.js finish leaving XR first
+    if (startErr) { showHome(); $('support').className = 'bad'; $('support').textContent = startErr; } else showReview();
+  }, 50);
 }
 $('arui').addEventListener('beforexrselect', e => { if (e.target.closest('button,.sheet,.scrim,#map,.chip')) e.preventDefault(); });
 
@@ -390,7 +395,14 @@ function shrink(src) {
 }
 
 /* ---------- frame loop ---------- */
+// One bad frame must never stop the scan: log it on screen and keep drawing.
 function loop(t, frame) {
+  try { step(t, frame); } catch (e) {
+    console.error(e);
+    if (loopErrs++ === 0) toast('Scan error: ' + e.message);
+  }
+}
+function step(t, frame) {
   if (frame && session) {
     const pose = frame.getViewerPose(refSpace);
     if (pose) {

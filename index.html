@@ -68,7 +68,7 @@ h1{font-size:44px;line-height:1.05;margin:0}
 #rtop{position:absolute;top:0;left:0;right:0;padding:calc(14px + var(--sat)) 16px 10px;background:linear-gradient(rgba(20,18,16,.9),transparent);display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
 #rtop h2{margin:0;font-size:28px;line-height:1.1}
 #rtop p{margin:2px 0 0;color:var(--dim);font-size:14px}
-#panel{position:absolute;left:0;right:0;bottom:0;max-height:52vh;overflow-y:auto;background:var(--panel);border-top:1px solid var(--line);border-radius:22px 22px 0 0;padding:16px 16px calc(16px + var(--sab))}
+#panel{position:absolute;left:0;right:0;bottom:0;max-height:44vh;overflow-y:auto;background:var(--panel);border-top:1px solid var(--line);border-radius:22px 22px 0 0;padding:16px 16px calc(16px + var(--sab))}
 @media(min-width:900px){#panel{left:auto;top:0;width:400px;max-height:none;border-radius:0;border-left:1px solid var(--line);border-top:0;padding-top:calc(16px + var(--sat))}#rtop{right:400px}}
 .room{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:14px}
 .room div{background:#161412;border:1px solid var(--line);border-radius:14px;padding:10px}
@@ -128,13 +128,42 @@ a.lnk{color:var(--hot2);display:inline-block;padding:10px 0}
  #print td,#print th{border-bottom:1px solid #bbb;padding:6px;text-align:left;vertical-align:top}#print tr{break-inside:avoid}#print img{width:80px;height:80px;object-fit:cover}
 }
 </style>
+<script>
+/* One AI caller for the whole app: if a Google model is busy, missing or out of free quota, try the next one. */
+window.erAI = async (parts, say) => {
+  let key = '', first = 'gemini-flash-latest'; try { key = localStorage.getItem('er.key') || ''; first = localStorage.getItem('er.model') || first; } catch {}
+  const models = [...new Set([first, 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'])];
+  let last = '', limited = 0;
+  for (let round = 0; round < 2; round++) {
+    for (const m of models) {
+      let r;
+      try {
+        r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, signal: AbortSignal.timeout(90000),
+          body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: { responseMimeType: 'application/json' } }) });
+      } catch (e) { if (e.name !== 'TimeoutError') throw new Error('No connection to the AI. Check your internet.'); last = 'slow'; continue; }
+      const j = await r.json().catch(() => ({}));
+      if (r.ok) {
+        const t = (j.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join('').replace(/^\s*```(json)?|```\s*$/g, '');
+        try { return JSON.parse(t); } catch { last = 'broken'; continue; }
+      }
+      if (![404, 429, 500, 502, 503, 504].includes(r.status)) throw new Error(j.error?.message || `AI error ${r.status}`);
+      if (r.status === 429) limited++;
+      last = r.status; say?.('Google is busy. Trying a backup AI…');
+    }
+    if (!round) { say?.('All of them are busy. Waiting a few seconds…'); await new Promise(f => setTimeout(f, window.erWait ?? 6000)); }
+  }
+  throw new Error(limited >= models.length ? 'You hit the free limit for now. Wait a few minutes. If it keeps happening, wait until tomorrow.'
+    : last === 'broken' ? 'The AI sent back a broken answer. Try a photo with fewer things in it.' : 'All of Google\'s free AI models are busy right now. Try again in a few minutes. Your key is fine.');
+};
+</script>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/"}}</script>
 </head>
 <body>
 <canvas id="gl" hidden></canvas>
 
 <section id="home" class="screen">
-  <div id="hero"><canvas id="heroCv"></canvas><div class="tag">near ▸ hot · far ▸ violet · v2.0</div></div>
+  <div id="hero"><canvas id="heroCv"></canvas><div class="tag">near ▸ hot · far ▸ violet · v2.1</div></div>
   <h1>Echoroom</h1>
   <p class="lede">Photograph a room and get a priced list of what's in it, so you can prove what you own if something goes missing. Or walk around to measure it and map it in 3D.</p>
   <div class="row"><button class="go" id="invBtn">Catalog my stuff</button></div>
@@ -160,14 +189,14 @@ a.lnk{color:var(--hot2);display:inline-block;padding:10px 0}
 <section id="review" class="screen" hidden>
   <div id="rtop"><div><h2>Your scan</h2><p id="rstats"></p></div><button class="sm" id="rSetBtn">Settings</button></div>
   <div id="panel">
+        <div class="seg" id="viewSeg"><button data-v="doll">Dollhouse</button><button data-v="in">Inside</button><button data-v="top">From above</button></div>
+    <div class="seg" id="colorSeg"><button data-c="real">Real look</button><button data-c="height">Height map</button></div>
     <div id="roomBox"></div>
-    <div class="seg" id="colorSeg"><button data-c="dist">Color: distance</button><button data-c="height">Color: height</button></div>
     <h2 style="font-size:20px;margin:4px 0">Measurements</h2>
     <ul class="list" id="rlist"></ul>
-    <div class="row" style="margin-bottom:10px"><button class="go" id="plyBtn">Export 3D (.ply)</button><button id="copyBtn">Copy measurements</button></div>
-    <div class="row"><button id="photoBtn">AI: analyze a photo</button><button id="newBtn">New scan</button></div>
-    <input type="file" id="photoIn" accept="image/*" capture="environment" hidden>
-    <p class="note" style="margin-top:12px">Drag to orbit, pinch to zoom. Phone depth is good to a few centimeters, so double-check anything you're buying or cutting.</p>
+    <div class="row" style="margin-bottom:10px"><button id="plyBtn">Export 3D (.ply)</button><button id="copyBtn">Copy measurements</button></div>
+    <div class="row"><button class="go" id="catBtn">Catalog this room</button><button id="newBtn">New scan</button></div>
+    <p class="note" style="margin-top:12px">Drag to turn it, pinch to zoom. In the height map, yellow is high and purple is low. Phone depth is good to a few centimeters, so double-check anything you're buying or cutting.</p>
   </div>
 </section>
 
@@ -278,24 +307,12 @@ function cut(img, b) { // b = [ymin,xmin,ymax,xmax] on a 0-1000 scale
   const x0 = Math.max(0, b[1] / 1000 - w * p), y0 = Math.max(0, b[0] / 1000 - h * p), x1 = Math.min(1, b[3] / 1000 + w * p), y1 = Math.min(1, b[2] / 1000 + h * p);
   return jpg(toCanvas(img, 420, x0 * W, y0 * H, (x1 - x0) * W, (y1 - y0) * H), .8);
 }
+function tooDark(img) { const c = toCanvas(img, 48), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let s = 0; for (let i = 0; i < d.length; i += 4) s += (d[i] + d[i + 1] + d[i + 2]) / 3; return s / (d.length / 4) < 14; }
+const DARK = 'came out almost black. Turn on a light, make sure nothing covers the lens, and retake it.';
 const cleanBox = b => { if (!Array.isArray(b) || b.length !== 4) return null; const v = b.map(n => Math.min(1000, Math.max(0, +n))); return v.every(isFinite) && v[2] - v[0] > 3 && v[3] - v[1] > 3 ? v : null; };
 
 /* Gemini */
-async function ask(parts) {
-  const key = LS.get('er.key', ''), chosen = LS.get('er.model', 'gemini-flash-latest');
-  const go = m => fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, signal: AbortSignal.timeout(120000),
-    body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: { responseMimeType: 'application/json' } }) });
-  let r;
-  try { r = await go(chosen); if (r.status === 404 && chosen !== 'gemini-3.8-flash') r = await go('gemini-3.8-flash'); }
-  catch (e) { throw new Error(e.name === 'TimeoutError' ? 'The AI took too long. Try again.' : 'No connection to the AI. Check your internet.'); }
-  const j = await r.json().catch(() => ({}));
-  if (r.status === 429) throw new Error('You hit the free limit for now. Wait a minute and try again. If it keeps happening, wait until tomorrow.');
-  if (r.status === 503) throw new Error('Google\'s AI is overloaded right now. Try again in a minute.');
-  if (!r.ok) throw new Error(j.error?.message || `AI error ${r.status}`);
-  const t = (j.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join('').replace(/^\s*```(json)?|```\s*$/g, '');
-  try { return JSON.parse(t); } catch { throw new Error('The AI sent back a broken answer. Try again, or use a photo with fewer things in it.'); }
-}
+const ask = parts => window.erAI(parts, m => { const p = document.querySelector('.sheet .say'); if (p) p.textContent = m; });
 const pic = u => ({ inline_data: { mime_type: 'image/jpeg', data: u.split(',')[1] } });
 function needKey(then) {
   if (LS.get('er.key', '') && LS.get('er.ok', '')) return then();
@@ -320,9 +337,10 @@ function photoStep(which, r) { pick(which, f => find(f, r)); }
 async function find(files, r) {
   busy = true; const shots = [], errs = [], known = items.filter(i => i.room === r).slice(0, 120).map(i => ({ id: i.id, name: [i.brand, i.name].filter(Boolean).join(' ') }));
   for (let n = 0; n < files.length; n++) {
-    sheet(`<h2>Looking…</h2><p><span class="spin"></span>Photo ${n + 1} of ${files.length}. This can take up to a minute.</p>`, true);
+    sheet(`<h2>Looking…</h2><p><span class="spin"></span>Photo ${n + 1} of ${files.length}. This can take up to a minute.</p><p class="note say"></p>`, true);
     try {
-      const img = await load(files[n]), full = jpg(toCanvas(img, 1600));
+      const img = await load(files[n]); if (tooDark(img)) throw new Error(DARK);
+      const full = jpg(toCanvas(img, 1600));
       const res = await ask([{ text: `You are building a home inventory for insurance and theft records. List every distinct physical belonging visible in this photo that someone could own, move, or claim for: electronics, tools, furniture, instruments, appliances, decor, clothing, collectibles, plants. Skip walls, floors, doors, windows, people and pets. Group identical things (a row of books, a set of plates) as one entry with qty.
 Read brand and model from visible logos or labels. NEVER invent a brand or model you cannot see; leave brand "" instead.
 Prices are US dollars for ONE unit: used_low and used_high are a realistic second-hand range today, new_price is what a comparable new one costs. If you cannot tell the exact model, use a wide range.
@@ -397,9 +415,9 @@ function checkStart() {
 async function check(files, r) {
   busy = true; const list = items.filter(i => i.room === r && !i.missing), seen = new Set();
   if (!list.length) return fail(new Error('Everything in this room is already marked missing.'));
-  sheet(`<h2>Comparing…</h2><p><span class="spin"></span>Checking ${list.length} saved items against ${files.length} photo${files.length === 1 ? '' : 's'}. This can take a minute.</p>`, true);
+  sheet(`<h2>Comparing…</h2><p><span class="spin"></span>Checking ${list.length} saved items against ${files.length} photo${files.length === 1 ? '' : 's'}. This can take a minute.</p><p class="note say"></p>`, true);
   try {
-    const now = []; for (const f of files) now.push(pic(jpg(toCanvas(await load(f), 1600))));
+    const now = []; for (const f of files) { const img = await load(f); if (tooDark(img)) throw new Error('One photo ' + DARK); now.push(pic(jpg(toCanvas(img, 1600)))); }
     for (let a = 0; a < list.length; a += 30) {
       const part = list.slice(a, a + 30), parts = [{ text: 'NEW PHOTOS of the room, taken today:' }, ...now, { text: 'SAVED ITEMS to look for. Each has an id, a name and usually an older picture:' }];
       for (const i of part) { parts.push({ text: `id ${i.id}: ${[i.brand, i.name].filter(Boolean).join(' ')}` }); if (i.thumb) parts.push(pic(i.thumb)); }
@@ -457,7 +475,7 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const store = { get(k, d) { try { return localStorage.getItem(k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
 addEventListener('er-key', () => { S.key = store.get('er.key', ''); });
-const S = { units: store.get('er.units', 'm'), color: store.get('er.color', 'dist'), key: store.get('er.key', ''), model: store.get('er.model', 'gemini-flash-latest') };
+const S = { units: store.get('er.units', 'm'), color: 'dist', look: store.get('er.look', 'real'), key: store.get('er.key', ''), model: store.get('er.model', 'gemini-flash-latest') };
 
 /* ---------- units ---------- */
 function fmt(m) {
@@ -631,7 +649,7 @@ async function startAR() {
   depthOn = feats.includes('depth-sensing') && session.depthUsage === 'cpu-optimized';
   camAccess = feats.includes('camera-access');
   $('depthChip').textContent = depthOn ? 'depth ● on' : 'depth ○ off';
-  scene.background = null; canvas.hidden = false; $('home').hidden = true; $('review').hidden = true;
+  scene.background = null; canvas.hidden = false; cloudLook(true); $('home').hidden = true; $('review').hidden = true;
   controls.enabled = false; pathLine.visible = false; if (roomBox) roomBox.visible = false;
   session.addEventListener('end', onEnd);
   session.addEventListener('select', () => doMark());
@@ -644,14 +662,14 @@ async function startAR() {
   if (camAccess && window.XRWebGLBinding) try { glBinding = new XRWebGLBinding(session, renderer.getContext()); } catch { glBinding = null; }
   for (const m of meas) m.label.scale.set(0.24, 0.084, 1);
   cam.clearViewOffset(); cloud.material.clippingPlanes = [];
-  toast(depthOn ? 'Walk slowly and sweep the walls' : 'Depth off on this browser: mapping from surfaces only');
+  toast(depthOn ? 'Green dots mark what is captured. Go slowly, floor to ceiling' : 'Depth off on this browser: mapping from surfaces only');
 }
 function onEnd() {
   session = null; hitSrc = null; glBinding = null; reticle.visible = false; rubber.visible = false;
   if (pending) { scene.remove(pending.mesh); pending = null; }
   $('arui').hidden = true; closeSheet();
   setTimeout(() => {   // let three.js finish leaving XR first
-    if (startErr) { showHome(); $('support').className = 'bad'; $('support').textContent = startErr; } else showReview();
+    if (startErr) { showHome(); $('support').className = 'bad'; $('support').textContent = startErr; } else finishScan();
   }, 50);
 }
 $('arui').addEventListener('beforexrselect', e => { if (e.target.closest('button,.sheet,.scrim,#map,.chip')) e.preventDefault(); });
@@ -681,6 +699,233 @@ function sampleDepth(view, di) {
     addPoint(_v.x, _v.y, _v.z, d);
   }
   flush(start);
+}
+
+/* ---------- solid room: depth frames -> averaged volume -> smooth surface -> painted with camera colors ---------- */
+const FR = { list: [], gap: 0.05, turn: 0.07, cgap: 0.12, cturn: 0.16, lastC: null, colorOK: null };
+const DEPTH_N = 9000, FMAX = 700, CMAX = 160, CW = 240;
+let mesh = null, painted = false;
+function resetFrames() { FR.list = []; FR.gap = 0.05; FR.turn = 0.07; FR.cgap = 0.12; FR.cturn = 0.16; FR.lastC = null; FR.colorOK = null; }
+const moved = (f, M, g, t) => !f || Math.hypot(f.M[12] - M[12], f.M[13] - M[13], f.M[14] - M[14]) > g || Math.acos(Math.min(1, f.M[8] * M[8] + f.M[9] * M[9] + f.M[10] * M[10])) > t;
+function captureFrame(view, di) {
+  const M = view.transform.matrix, P = view.projectionMatrix, L = FR.list;
+  if (!moved(L[L.length - 1], M, FR.gap, FR.turn)) return;
+  const asp = P[5] / P[0], w = Math.max(24, Math.round(Math.sqrt(DEPTH_N * asp))), h = Math.round(DEPTH_N / w), D = new Uint16Array(w * h);
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const d = readDepth(di, (i + .5) / w, (j + .5) / h); D[j * w + i] = d > .2 && d < 8 ? d * 1000 : 0; }
+  const f = { M: Float32Array.from(M), P: [P[0], P[5], P[8], P[9]], w, h, D, rgb: null };
+  if (glBinding && view.camera && FR.colorOK !== false && moved(FR.lastC, M, FR.cgap, FR.cturn)) {
+    const c = grabSmall(view);
+    if (c) { f.rgb = c.px; f.cw = c.w; f.ch = c.h; FR.lastC = f; }
+    if (FR.colorOK === null) { FR.colorOK = !!c; $('depthChip').textContent = c ? 'color ● on' : 'color ○ off'; }
+  }
+  L.push(f);
+  if (L.length > FMAX) { FR.list = L.filter((x, i) => i % 2 === 0 || x.rgb); FR.gap *= 1.5; FR.turn *= 1.5; }
+  const cs = FR.list.filter(x => x.rgb);
+  if (cs.length > CMAX) { cs.forEach((x, i) => { if (i % 2) x.rgb = null; }); FR.cgap *= 1.5; FR.cturn *= 1.5; }
+}
+/* shrink the camera picture on the GPU, then read it back */
+let small = null;
+function grabSmall(view) {
+  const gl = renderer.getContext(); let px = null, w = CW, h = Math.round(CW * view.camera.height / view.camera.width);
+  if (h > 480) { w = Math.round(w * 480 / h); h = 480; }
+  const prev = gl.getParameter(gl.FRAMEBUFFER_BINDING);
+  try {
+    const tex = glBinding.getCameraImage(view.camera); if (!tex) return null;
+    if (!small || small.w !== w || small.h !== h) {
+      const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); return o; }, p = gl.createProgram();
+      gl.attachShader(p, sh(gl.VERTEX_SHADER, `#version 300 es
+out vec2 u;void main(){u=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));gl_Position=vec4(u*2.-1.,0.,1.);}`));
+      gl.attachShader(p, sh(gl.FRAGMENT_SHADER, `#version 300 es
+precision mediump float;in vec2 u;uniform sampler2D t;uniform vec2 s;out vec4 o;void main(){o=vec4((texture(t,u+s*vec2(-.25,-.25)).rgb+texture(t,u+s*vec2(.25,-.25)).rgb+texture(t,u+s*vec2(-.25,.25)).rgb+texture(t,u+s*vec2(.25,.25)).rgb)*.25,1.);}`));
+      gl.linkProgram(p);
+      const rt = gl.createTexture(); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, rt); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      const fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, rt, 0);
+      const sm = gl.createSampler(); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.samplerParameteri(sm, k, v);
+      small = { w, h, p, fb, sm, vao: gl.createVertexArray() };
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, small.fb); gl.viewport(0, 0, w, h);
+    for (const c of [gl.BLEND, gl.DEPTH_TEST, gl.CULL_FACE, gl.SCISSOR_TEST, gl.STENCIL_TEST]) gl.disable(c);
+    gl.colorMask(true, true, true, true); gl.useProgram(small.p); gl.uniform2f(gl.getUniformLocation(small.p, 's'), 1 / w, 1 / h);
+    gl.bindVertexArray(small.vao); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex); gl.bindSampler(0, small.sm);
+    gl.drawArrays(gl.TRIANGLES, 0, 3); gl.bindSampler(0, null); gl.bindVertexArray(null);
+    const buf = new Uint8Array(w * h * 4); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+    let s = 0; px = new Uint8Array(w * h * 3);
+    for (let i = 0, j = 0; i < buf.length; i += 4) { px[j++] = buf[i]; px[j++] = buf[i + 1]; px[j++] = buf[i + 2]; s += buf[i + 1]; }
+    if (!s) px = null;   // an all-black picture means the browser gave us nothing
+  } catch (e) { console.warn(e); px = null; }
+  renderer.resetState(); gl.bindFramebuffer(gl.FRAMEBUFFER, prev);
+  return px && { px, w, h };
+}
+const rest = () => new Promise(r => setTimeout(r, 0));
+async function buildMesh(say) {
+  const F = FR.list; if (F.length < 4) return null;
+  let tick = performance.now(); const breathe = async (t, p) => { if (performance.now() - tick > 60) { say(t, p); await rest(); tick = performance.now(); } };
+  /* bounds, ignoring strays */
+  const ax = [[], [], []], q = new THREE.Vector3();
+  const at = (f, i, j, d) => { const M = f.M, x = d * (2 * (i + .5) / f.w - 1 + f.P[2]) / f.P[0], y = d * (1 - 2 * (j + .5) / f.h + f.P[3]) / f.P[1]; return q.set(M[0] * x + M[4] * y - M[8] * d + M[12], M[1] * x + M[5] * y - M[9] * d + M[13], M[2] * x + M[6] * y - M[10] * d + M[14]); };
+  for (const f of F) for (let j = 3; j < f.h; j += 9) for (let i = 3; i < f.w; i += 9) { const d = f.D[j * f.w + i] / 1000; if (d > .25 && d < 4.5) { at(f, i, j, d); ax[0].push(q.x); ax[1].push(q.y); ax[2].push(q.z); } }
+  if (ax[0].length < 200) return null;
+  const lo = [], hi = [], cap = [11, 4.5, 11];
+  ax.forEach((a, k) => { a.sort((p, r) => p - r); lo[k] = pct(a, .004) - .15; hi[k] = pct(a, .996) + .15; if (hi[k] - lo[k] > cap[k]) { const m = pct(a, .5); lo[k] = Math.max(lo[k], m - cap[k] / 2); hi[k] = Math.min(hi[k], m + cap[k] / 2); } });
+  const vs = Math.max(.028, Math.cbrt((hi[0] - lo[0]) * (hi[1] - lo[1]) * (hi[2] - lo[2]) / 3e6)), tr = Math.max(.12, 4 * vs);
+  const nx = Math.ceil((hi[0] - lo[0]) / vs), ny = Math.ceil((hi[1] - lo[1]) / vs), nz = Math.ceil((hi[2] - lo[2]) / vs), sy = nx, sz = nx * ny, N = sz * nz;
+  const T = new Float32Array(N).fill(1), W = new Float32Array(N);
+  /* average every depth reading into the volume; empty air erases floating junk */
+  for (let n = 0; n < F.length; n++) {
+    const f = F[n], M = f.M, w = f.w, D = f.D, cx = M[12], cy = M[13], cz = M[14], fx = -M[8], fy = -M[9], fz = -M[10];
+    for (let j = 1; j < f.h - 1; j++) for (let i = 1; i < w - 1; i++) {
+      const o = j * w + i, d = D[o] / 1000; if (!(d > .25 && d < 4.5)) continue;
+      const tol = 1000 * (.04 * d + .03); if (Math.abs(D[o - 1] - D[o + 1]) > tol || Math.abs(D[o - w] - D[o + w]) > tol) continue;
+      const a = (2 * (i + .5) / w - 1 + f.P[2]) / f.P[0], b = (1 - 2 * (j + .5) / f.h + f.P[3]) / f.P[1];
+      const rx = M[0] * a + M[4] * b - M[8], ry = M[1] * a + M[5] * b - M[9], rz = M[2] * a + M[6] * b - M[10], len = Math.sqrt(1 + a * a + b * b), st = vs * .8 / len, wt = Math.min(2, 1 / (d * d));
+      if (((i + 2 * j + n) & 3) === 0) for (let t = .3; t < d - tr; t += st * 1.6) {
+        const X = (cx + rx * t - lo[0]) / vs | 0, Y = (cy + ry * t - lo[1]) / vs | 0, Z = (cz + rz * t - lo[2]) / vs | 0;
+        if (X < 0 || Y < 0 || Z < 0 || X >= nx || Y >= ny || Z >= nz) continue;
+        const v = X + Y * sy + Z * sz, k = wt * .5; T[v] = (T[v] * W[v] + k) / (W[v] + k); W[v] += k;
+      }
+      let was = -1;
+      for (let t = Math.max(.2, d - tr); t < d + tr; t += st) {
+        const X = Math.floor((cx + rx * t - lo[0]) / vs), Y = Math.floor((cy + ry * t - lo[1]) / vs), Z = Math.floor((cz + rz * t - lo[2]) / vs);
+        if (X < 0 || Y < 0 || Z < 0 || X >= nx || Y >= ny || Z >= nz) continue;
+        const v = X + Y * sy + Z * sz; if (v === was) continue; was = v;
+        const s = d - ((lo[0] + (X + .5) * vs - cx) * fx + (lo[1] + (Y + .5) * vs - cy) * fy + (lo[2] + (Z + .5) * vs - cz) * fz);
+        const k = s < 0 ? wt * Math.max(.05, 1 + s / tr) : wt, val = Math.max(-1, Math.min(1, s / tr));
+        T[v] = (T[v] * W[v] + val * k) / (W[v] + k); W[v] += k;
+      }
+    }
+    await breathe('Joining the pieces', .55 * n / F.length);
+  }
+  /* patch small gaps by spreading what the neighbors saw */
+  const minW = .12, NB = [1, -1, sy, -sy, sz, -sz];
+  for (let pass = 0; pass < 4; pass++) {
+    const at = [], val = [];
+    for (let z = 1; z < nz - 1; z++) for (let y = 1; y < ny - 1; y++) for (let x = 1; x < nx - 1; x++) { const b = x + y * sy + z * sz; if (W[b] >= minW) continue; let s = 0, n = 0; for (const o of NB) if (W[b + o] >= minW) { s += T[b + o]; n++; } if (n >= (pass < 2 ? 2 : 3)) { at.push(b); val.push(s / n); } }
+    for (let i = 0; i < at.length; i++) { T[at[i]] = val[i]; W[at[i]] = minW; }
+    await breathe('Patching gaps', .55);
+  }
+  /* pull out the surface (surface nets) */
+  const id = new Int32Array(N).fill(-1), V = [], C8 = [0, 1, sy, sy + 1, sz, sz + 1, sz + sy, sz + sy + 1];
+  for (let z = 0; z < nz - 1; z++) { for (let y = 0; y < ny - 1; y++) for (let x = 0; x < nx - 1; x++) {
+    const b = x + y * sy + z * sz; let m = 0, ok = true;
+    for (let c = 0; c < 8; c++) { const v = b + C8[c]; if (W[v] < minW) { ok = false; break; } if (T[v] < 0) m |= 1 << c; }
+    if (!ok || m === 0 || m === 255) continue;
+    let px = 0, py = 0, pz = 0, k = 0;
+    for (let c = 0; c < 8; c++) for (const e of [1, 2, 4]) { if (c & e) continue; const g = c | e; if (((m >> c) & 1) === ((m >> g) & 1)) continue; const A = T[b + C8[c]], u = A / (A - T[b + C8[g]]); px += (c & 1) + (e === 1 ? u : 0); py += ((c >> 1) & 1) + (e === 2 ? u : 0); pz += ((c >> 2) & 1) + (e === 4 ? u : 0); k++; }
+    id[b] = V.length / 3; V.push(lo[0] + (x + .5 + px / k) * vs, lo[1] + (y + .5 + py / k) * vs, lo[2] + (z + .5 + pz / k) * vs);
+  } await breathe('Making surfaces', .55 + .1 * z / nz); }
+  let I = [];
+  const quad = (a, b, c, d, flip) => { if (a < 0 || b < 0 || c < 0 || d < 0) return; flip ? I.push(a, c, b, b, c, d) : I.push(a, b, c, b, d, c); };
+  for (let z = 1; z < nz - 1; z++) for (let y = 1; y < ny - 1; y++) for (let x = 1; x < nx - 1; x++) {
+    const b = x + y * sy + z * sz; if (W[b] < minW) continue; const s = T[b] < 0;
+    if (W[b + 1] >= minW && s !== T[b + 1] < 0) quad(id[b - sy - sz], id[b - sz], id[b - sy], id[b], !s);
+    if (W[b + sy] >= minW && s !== T[b + sy] < 0) quad(id[b - 1 - sz], id[b - sz], id[b - 1], id[b], s);
+    if (W[b + sz] >= minW && s !== T[b + sz] < 0) quad(id[b - 1 - sy], id[b - sy], id[b - 1], id[b], !s);
+  }
+  /* drop small floating bits */
+  let nv = V.length / 3; const par = new Int32Array(nv).map((_, i) => i), root = i => { while (par[i] !== i) i = par[i] = par[par[i]]; return i; };
+  for (let t = 0; t < I.length; t += 3) { const a = root(I[t]); par[root(I[t + 1])] = a; par[root(I[t + 2])] = a; }
+  const size = new Int32Array(nv); for (let i = 0; i < nv; i++) size[root(i)]++;
+  const need = Math.max(60, nv * .004), map = new Int32Array(nv).fill(-1); let P = [];
+  for (let i = 0; i < nv; i++) if (size[root(i)] >= need) { map[i] = P.length / 3; P.push(V[i * 3], V[i * 3 + 1], V[i * 3 + 2]); }
+  I = I.filter(i => map[i] >= 0).map(i => map[i]); nv = P.length / 3; if (nv < 100) return null;
+  /* smooth without shrinking */
+  for (const k of [.5, -.52, .5, -.52, .5, -.52]) {
+    const S = new Float32Array(nv * 3), C = new Uint16Array(nv);
+    for (let t = 0; t < I.length; t += 3) for (let e = 0; e < 3; e++) { const a = I[t + e], b = I[t + (e + 1) % 3]; for (let c = 0; c < 3; c++) { S[a * 3 + c] += P[b * 3 + c]; S[b * 3 + c] += P[a * 3 + c]; } C[a]++; C[b]++; }
+    for (let i = 0; i < nv; i++) if (C[i]) for (let c = 0; c < 3; c++) P[i * 3 + c] += k * (S[i * 3 + c] / C[i] - P[i * 3 + c]);
+  }
+  await breathe('Making surfaces', .68);
+  const cams = F.filter(f => f.rgb), base = Float32Array.from(P);
+  if (cams.length && nv < 130000) {   // finer triangles so the paint is sharper
+    const E = new Map(), J = [], mid = (a, b) => { const k = a < b ? a * nv + b : b * nv + a; let m = E.get(k); if (m === undefined) { m = P.length / 3; P.push((P[a * 3] + P[b * 3]) / 2, (P[a * 3 + 1] + P[b * 3 + 1]) / 2, (P[a * 3 + 2] + P[b * 3 + 2]) / 2); E.set(k, m); } return m; };
+    for (let t = 0; t < I.length; t += 3) { const a = I[t], b = I[t + 1], c = I[t + 2], d = mid(a, b), e = mid(b, c), f = mid(c, a); J.push(a, d, f, d, b, e, f, e, c, d, e, f); }
+    I = J;
+  }
+  const g = new THREE.BufferGeometry(), PA = new Float32Array(P), n2 = PA.length / 3;
+  g.setAttribute('position', new THREE.BufferAttribute(PA, 3)); g.setIndex(new THREE.BufferAttribute(new Uint32Array(I), 1)); g.computeVertexNormals();
+  const real = new Float32Array(n2 * 3).fill(.42), NA = g.attributes.normal.array;
+  if (cams.length) {
+    const got = new Uint8Array(n2), CS = cams.map(f => f.M);
+    const out = [0, 0, 0];
+    const look = (v, flip) => {   // blends the best views of one spot; returns how much the views disagree
+      const x = PA[v * 3], y = PA[v * 3 + 1], z = PA[v * 3 + 2]; let r = 0, gg = 0, b = 0, sw = 0, s1 = 0, s2 = 0, sn = 0;
+      for (let n = 0; n < cams.length; n++) {
+        const f = cams[n], M = CS[n], dx = x - M[12], dy = y - M[13], dz = z - M[14], d = -(M[8] * dx + M[9] * dy + M[10] * dz); if (d < .2 || d > 5) continue;
+        const u = ((M[0] * dx + M[1] * dy + M[2] * dz) * f.P[0] / d - f.P[2] + 1) / 2; if (u < .02 || u > .98) continue;
+        const t = (1 - (M[4] * dx + M[5] * dy + M[6] * dz) * f.P[1] / d + f.P[3]) / 2; if (t < .02 || t > .98) continue;
+        const near = f.D[(t * f.h | 0) * f.w + (u * f.w | 0)] / 1000; if (near && d - near > .07 + .04 * d) continue;   // something is in front
+        const cs = -(NA[v * 3] * dx + NA[v * 3 + 1] * dy + NA[v * 3 + 2] * dz) / Math.sqrt(dx * dx + dy * dy + dz * dz); if (cs < .1) continue;
+        let k = cs / Math.max(.6, d) * Math.min(1, 8 * Math.min(u, 1 - u, t, 1 - t)); k *= k; k *= k * k;
+        const o = (Math.min(f.ch - 1, (flip ? t : 1 - t) * f.ch | 0) * f.cw + Math.min(f.cw - 1, u * f.cw | 0)) * 3;   // picture rows start at the bottom
+        r += f.rgb[o] * k; gg += f.rgb[o + 1] * k; b += f.rgb[o + 2] * k; sw += k; const l = f.rgb[o] + f.rgb[o + 1] + f.rgb[o + 2]; s1 += l; s2 += l * l; sn++;
+      }
+      if (sw > 0) { out[0] = r / sw; out[1] = gg / sw; out[2] = b / sw; }
+      return sw > 0 ? (sn > 2 ? s2 / sn - (s1 / sn) ** 2 : 0) : -1;
+    };
+    // some browsers hand over the camera picture upside down: keep whichever way the views agree
+    const err = [0, 0]; for (let v = 0, st = Math.max(1, n2 / 3000 | 0); v < n2; v += st) for (const k of [0, 1]) err[k] += Math.sqrt(Math.max(0, look(v, k)));
+    const flip = err[1] < err[0] * .9;
+    for (let v = 0; v < n2; v++) {
+      if (look(v, flip) >= 0) { got[v] = 1; for (let c = 0; c < 3; c++) real[v * 3 + c] = Math.pow(out[c] / 255, 2.2); }
+      if ((v & 1023) === 0) await breathe('Painting in the real colors', .7 + .3 * v / n2);
+    }
+    for (let pass = 0; pass < 12; pass++) for (let t = 0; t < I.length; t += 3) for (let e = 0; e < 3; e++) { const a = I[t + e], b = I[t + (e + 1) % 3]; const s = got[a] && !got[b] ? a : got[b] && !got[a] ? b : -1; if (s >= 0) { const d = s === a ? b : a; got[d] = 1; for (let c = 0; c < 3; c++) real[d * 3 + c] = real[s * 3 + c]; } }
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(real.slice(), 3));
+  return { g, real, base, painted: cams.length > 0 };
+}
+const matPaint = new THREE.MeshBasicMaterial({ vertexColors: true }), matShade = new THREE.MeshLambertMaterial({ vertexColors: true });
+const sun = new THREE.DirectionalLight(0xffffff, 1.6), sky = new THREE.HemisphereLight(0xffffff, 0x8a8078, 1.9); sun.position.set(2, 5, 3); scene.add(sun, sky);
+function dropMesh() { if (mesh) { scene.remove(mesh); mesh.geometry.dispose(); mesh = null; } }
+function paintMesh() {
+  if (!mesh) return; const a = mesh.geometry.attributes.color, p = mesh.geometry.attributes.position.array, h = S.look === 'height';
+  if (h) { const y0 = room ? room.y0 : minY, y1 = room ? room.y1 : maxY; for (let i = 0; i < p.length; i += 3) ramp(1 - (p[i + 1] - y0) / Math.max(.5, y1 - y0), a.array, i); }
+  else a.array.set(mesh.userData.real);
+  a.needsUpdate = true; mesh.material = !h && painted ? matPaint : matShade;
+}
+async function finishScan() {
+  mode = 'review'; dropMesh();
+  const sh = openSheet('<h2>Building your room</h2><p id="bT"><span class="spin"></span>Starting…</p><div style="height:8px;border-radius:4px;background:#100e0c"><div id="bB" style="height:8px;border-radius:4px;width:0;background:var(--hot)"></div></div>');
+  document.querySelector('.scrim').onclick = null;
+  let r = null, err = '';
+  try { await rest(); r = await buildMesh((t, p) => { sh.querySelector('#bT').innerHTML = `<span class="spin"></span>${t}…`; sh.querySelector('#bB').style.width = Math.round(p * 100) + '%'; }); } catch (e) { console.error(e); err = e.message; }
+  if (r) { mesh = new THREE.Mesh(r.g, matPaint); mesh.frustumCulled = false; mesh.userData = { real: r.real, base: r.base }; painted = r.painted; scene.add(mesh); }
+  FR.list = []; closeSheet(); showReview();
+  if (err) toast('Could not build the solid room: ' + err);
+  else if (!r) toast('Not enough captured to build a solid room. Scan for longer.');
+  else if (!painted) toast('This browser blocked camera color, so the room is plain gray');
+}
+/* fit the room into the part of the screen the panel leaves free */
+let viewKind = 'doll';
+function setView(kind) {
+  viewKind = kind; const box = new THREE.Box3(), src = mesh ? mesh.userData.base : null;
+  if (room) { const c = Math.cos(room.th), s = Math.sin(room.th); for (const a of [room.a0, room.a1]) for (const b of [room.b0, room.b1]) for (const y of [room.y0, room.y1]) box.expandByPoint(_v.set(a * c - b * s, y, a * s + b * c)); }
+  else if (src) box.setFromArray(src); else for (let i = 0; i < count; i += Math.max(1, count / 5000 | 0)) box.expandByPoint(_v.fromArray(pos, i * 3));
+  if (box.isEmpty()) box.set(new THREE.Vector3(-1, -1, -1), new THREE.Vector3(1, 1, 1));
+  const c = box.getCenter(new THREE.Vector3()), inside = kind === 'in';
+  const cut = room && !inside ? [new THREE.Plane(new THREE.Vector3(0, -1, 0), room.y1 - Math.min(.35, room.H * .15))] : [];
+  cloud.material.clippingPlanes = cut; for (const m of [matPaint, matShade]) { m.clippingPlanes = cut; m.needsUpdate = true; }
+  if (roomBox) roomBox.visible = !inside && !mesh; pathLine.visible = !mesh;
+  for (const m of meas) m.label.scale.set(inside ? .3 : .6, inside ? .105 : .21, 1);
+  controls.enableZoom = true; cam.fov = inside ? 92 : 45; controls.rotateSpeed = inside ? -.35 : 1; cam.updateProjectionMatrix(); fitView(); controls.minDistance = 0; controls.maxDistance = Infinity;
+  if (inside) {
+    let k = 0, bd = Infinity; for (let i = 0; i < pathN; i++) { const d = Math.hypot(pathArr[i * 3] - c.x, pathArr[i * 3 + 2] - c.z); if (d < bd) { bd = d; k = i; } }
+    const eye = pathN ? new THREE.Vector3().fromArray(pathArr, k * 3) : c.clone(), far = room ? new THREE.Vector3(Math.cos(room.th), -.12, Math.sin(room.th)) : new THREE.Vector3(0, -.12, -1);
+    if (room && room.b1 - room.b0 > room.a1 - room.a0) far.set(-Math.sin(room.th), -.12, Math.cos(room.th));
+    if (room) { eye.x = c.x; eye.z = c.z; eye.addScaledVector(far, -room.L * .36); eye.y = Math.min(room.y1 - .4, pathN ? pathArr[k * 3 + 1] : c.y); }
+    cam.position.copy(eye); controls.target.copy(eye).addScaledVector(far, .05); controls.enableZoom = false;
+  } else {
+    const th = room ? room.th : 0, dir = kind === 'top' ? new THREE.Vector3(Math.sin(th) * .001, 1, Math.cos(th) * .001) : new THREE.Vector3(Math.cos(th + .95), 1.05, Math.sin(th + .95)); dir.normalize();
+    const W = innerWidth, H = innerHeight, cover = W < 900 ? $('panel').offsetHeight : 0, pw = W < 900 ? .92 : .6, ph = Math.max(.2, (H - cover - 90) / H) * .95;
+    let lo = .5, hi = 60; const v = new THREE.Vector3();
+    for (let n = 0; n < 24; n++) { const d = (lo + hi) / 2; cam.position.copy(c).addScaledVector(dir, d); cam.lookAt(c); cam.updateMatrixWorld(); let ok = true;
+      const t = Math.tan(cam.fov * Math.PI / 360);
+      for (let i = 0; i < 8; i++) { v.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).applyMatrix4(cam.matrixWorldInverse); if (v.z > -.1 || Math.abs(v.x / v.z) > t * cam.aspect * pw || Math.abs(v.y / v.z) > t * ph) { ok = false; break; } }
+      ok ? hi = d : lo = d; }
+    cam.position.copy(c).addScaledVector(dir, hi); controls.target.copy(c);
+  }
+  cam.lookAt(controls.target); controls.update();
+  $('viewSeg').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === kind));
 }
 
 /* camera snapshot for AI */
@@ -743,13 +988,13 @@ function step(t, frame) {
       const tracking = !pose.emulatedPosition;
       if (!paused && tracking && t - lastSample > 110) {
         lastSample = t;
-        if (di) sampleDepth(view, di);
+        if (di) { sampleDepth(view, di); captureFrame(view, di); }
         else if (target.valid) { const s = count; addPoint(target.p.x, target.p.y, target.p.z, target.p.distanceTo(camPos)); flush(s); }
       }
       if (tracking && t - lastPath > 250) { lastPath = t; if (!pathN || _v.fromArray(pathArr, (pathN - 1) * 3).distanceTo(camPos) > 0.05) addPath(camPos); }
       if (S.color === 'height' && t - lastRecolor > 2000) { lastRecolor = t; recolorAll(); }
       if (pending && target.valid) { rubber.geometry.setFromPoints([pending.p, target.p]); rubber.visible = true; }
-      if (aiPending) { aiPending = false; const url = grabCamera(view); if (url) analyze(url, depthContext(view, di)); else toast('Camera image unavailable here. Use "AI: analyze a photo" after you finish'); }
+      if (aiPending) { aiPending = false; const url = grabCamera(view); if (url) analyze(url, depthContext(view, di)); else toast('Camera image unavailable here. Use Catalog instead'); }
       if (t - lastUI > 100) {
         lastUI = t;
         $('dist').textContent = target.valid ? fmt(target.p.distanceTo(camPos)) : '—';
@@ -793,16 +1038,16 @@ $('pauseBtn').onclick = () => { paused = !paused; $('pauseBtn').textContent = pa
 $('doneBtn').onclick = () => session && session.end();
 $('aiBtn').onclick = () => {
   if (!S.key) { toast('Add your Gemini key in Settings (home or review screen)'); return; }
-  if (!camAccess) { toast('This browser blocks the camera inside AR. Use "AI: analyze a photo" after you finish'); return; }
+  if (!camAccess) { toast('This browser blocks the camera inside AR. Use Catalog instead'); return; }
   aiPending = true;
 };
 
 /* ---------- room estimate: best-fit rotated box ---------- */
 function pct(a, q) { return a[Math.min(a.length - 1, Math.max(0, Math.floor(q * (a.length - 1))))]; }
 function roomEstimate() {
-  if (count < 400) return null;
-  const step = Math.max(1, Math.floor(count / 8000)), xs = [], zs = [], ys = [];
-  for (let i = 0; i < count; i += step) { xs.push(pos[i * 3]); ys.push(pos[i * 3 + 1]); zs.push(pos[i * 3 + 2]); }
+  const pos0 = mesh ? mesh.userData.base : pos, cnt = mesh ? pos0.length / 3 : count; if (cnt < 400) return null;
+  const step = Math.max(1, Math.floor(cnt / 8000)), xs = [], zs = [], ys = [];
+  for (let i = 0; i < cnt; i += step) { xs.push(pos0[i * 3]); ys.push(pos0[i * 3 + 1]); zs.push(pos0[i * 3 + 2]); }
   let best = null;
   for (let deg = 0; deg < 90; deg += 1.5) {
     const th = deg * Math.PI / 180, c = Math.cos(th), s = Math.sin(th), A = new Float32Array(xs.length), B = new Float32Array(xs.length);
@@ -832,19 +1077,9 @@ function showReview() {
   scene.background = new THREE.Color(0x141210); pathLine.visible = true;
   renderer.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix();
   room = roomEstimate(); drawRoomBox(room);
-  const c = new THREE.Vector3(); let span = 3;
-  if (count) {
-    const b = new THREE.Box3(); for (let i = 0; i < count; i += Math.max(1, count / 5000 | 0)) b.expandByPoint(_v.fromArray(pos, i * 3));
-    b.getCenter(c); span = Math.max(2, b.getSize(_v).length());
-  }
-  // dollhouse view: hide the ceiling so you can look in from above
-  cloud.material.clippingPlanes = room ? [new THREE.Plane(new THREE.Vector3(0, -1, 0), room.y1 - 0.12)] : [];
-  const hfov = 2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) * cam.aspect);
-  const dist = (span * 0.55) / Math.tan(Math.min(hfov, THREE.MathUtils.degToRad(cam.fov)) / 2);
-  controls.target.copy(c); cam.position.copy(c).add(new THREE.Vector3(0.45, 0.8, 0.75).normalize().multiplyScalar(dist)); cam.lookAt(c);
-  controls.enabled = true; controls.update();
+  cloudLook(false); cloud.visible = !mesh; controls.enabled = true; paintMesh();
   for (const m of meas) m.label.scale.set(0.6, 0.21, 1);
-  renderReview(); fitView();
+  renderReview(); setView('doll');
 }
 function fitView() {
   // keep the model centered in the area the bottom panel doesn't cover
@@ -853,21 +1088,29 @@ function fitView() {
   cover ? cam.setViewOffset(W, H, 0, cover / 2, W, H) : cam.clearViewOffset();
 }
 function renderReview() {
-  $('rstats').textContent = `${count.toLocaleString()} points · ${meas.length} measurement${meas.length === 1 ? '' : 's'}`;
+  $('rstats').textContent = `${mesh ? 'Solid 3D' + (painted ? ', real colors' : '') : count.toLocaleString() + ' points'} · ${meas.length} measurement${meas.length === 1 ? '' : 's'}`;
   $('roomBox').innerHTML = room && room.L > 0.8 && room.W > 0.8
     ? `<div class="room"><div><b>${fmt(room.L)}</b><span>length</span></div><div><b>${fmt(room.W)}</b><span>width</span></div><div><b>${fmt(room.H)}</b><span>height</span></div></div>
-       <p class="note">Room ≈ ${fmtArea(room.L * room.W)} floor, estimated from the walls you swept (orange box). Sweep every wall and the ceiling for a better fit.</p>`
+       <p class="note">Room ≈ ${fmtArea(room.L * room.W)} floor, estimated from the walls you swept so far. Sweep every wall and the ceiling for a better fit.</p>`
     : `<p class="note">Not enough walls captured for a room estimate. Next time, sweep each wall slowly from about 1–2 m away.</p>`;
   $('rlist').innerHTML = meas.length ? meas.map((m, i) => `<li><span>Measurement ${i + 1}</span><b>${fmt(m.d)}</b></li>`).join('') : '<li><span>No measurements. Tap Mark twice during a scan.</span></li>';
-  $('colorSeg').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.c === S.color));
+  $('colorSeg').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.c === S.look));
 }
-$('colorSeg').onclick = e => { const c = e.target.dataset.c; if (!c) return; S.color = c; store.set('er.color', c); recolorAll(); renderReview(); };
+$('colorSeg').onclick = e => { const c = e.target.dataset.c; if (!c) return; S.look = c; store.set('er.look', c); paintMesh(); if (!mesh) { S.color = c === 'height' ? 'height' : 'dist'; recolorAll(); } renderReview(); };
+$('viewSeg').onclick = e => { const v = e.target.dataset.v; if (v) setView(v); };
 $('rSetBtn').onclick = openSettings; $('setBtn').onclick = openSettings;
 $('newBtn').onclick = () => { if (navigator.xr && $('startBtn').disabled === false) startAR(); else { clearScan(); showHome(); } };
 
 function download(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500); }
 const stamp = () => new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
 $('plyBtn').onclick = () => {
+  if (mesh) {
+    const p = mesh.geometry.attributes.position.array, c = mesh.userData.real, x = mesh.geometry.index.array, n = p.length / 3, out = [`ply\nformat ascii 1.0\ncomment Echoroom room, meters, Y up\nelement vertex ${n}\nproperty float x\nproperty float y\nproperty float z\nproperty uchar red\nproperty uchar green\nproperty uchar blue\nelement face ${x.length / 3}\nproperty list uchar int vertex_indices\nend_header\n`];
+    let s = ''; const put = t => { s += t; if (s.length > 65536) { out.push(s); s = ''; } }, b = v => Math.round(255 * Math.pow(v, 1 / 2.2));
+    for (let i = 0; i < p.length; i += 3) put(`${p[i].toFixed(3)} ${p[i + 1].toFixed(3)} ${p[i + 2].toFixed(3)} ${b(c[i])} ${b(c[i + 1])} ${b(c[i + 2])}\n`);
+    for (let i = 0; i < x.length; i += 3) put(`3 ${x[i]} ${x[i + 1]} ${x[i + 2]}\n`);
+    out.push(s); download(new Blob(out, { type: 'application/octet-stream' }), `echoroom-${stamp()}.ply`); toast('Saved .ply to Downloads'); return;
+  }
   if (!count) { toast('No points to export'); return; }
   const parts = [`ply\nformat ascii 1.0\ncomment Echoroom scan, meters, Y up\nelement vertex ${count}\nproperty float x\nproperty float y\nproperty float z\nproperty uchar red\nproperty uchar green\nproperty uchar blue\nend_header\n`];
   let chunk = '';
@@ -885,12 +1128,7 @@ $('copyBtn').onclick = async () => {
   const txt = lines.join('\n');
   try { await navigator.clipboard.writeText(txt); toast('Copied'); } catch { openSheet(`<h2>Measurements</h2><pre style="white-space:pre-wrap">${esc(txt)}</pre><button id="cx">Close</button>`).querySelector('#cx').onclick = closeSheet; }
 };
-$('photoBtn').onclick = () => { if (!S.key) { openSettings(); toast('Add your Gemini key first'); return; } $('photoIn').click(); };
-$('photoIn').onchange = e => {
-  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
-  const img = new Image(); img.onload = () => { const url = shrink(img); URL.revokeObjectURL(img.src); analyze(url, 'No depth data for this photo. Use typical object sizes and visible references (doors are about 2.03 m tall, standard outlets sit ~0.3 m above the floor) to estimate scale.'); };
-  img.onerror = () => toast('Could not read that image'); img.src = URL.createObjectURL(f);
-};
+$('catBtn').onclick = () => $('invBtn').click();
 
 /* ---------- Gemini ---------- */
 async function analyze(dataURL, ctx) {
@@ -899,24 +1137,19 @@ async function analyze(dataURL, ctx) {
   const out = sh.querySelector('#aiOut');
   const prompt = `You help measure rooms. Identify the main objects and surfaces in this photo (furniture, doors, windows, appliances, walls). For each, estimate its real-world width and height in meters and its distance from the camera, using the depth data below when available.\n${ctx}\nReply with JSON only: {"room":"one short sentence describing the space","objects":[{"name":"","width_m":0,"height_m":0,"distance_m":0,"confidence":"low|medium|high"}],"tip":"one short tip to scan or measure this space better"}. Max 8 objects.`;
   try {
-    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(S.model)}:generateContent`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': S.key },
-      body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }, { inline_data: { mime_type: 'image/jpeg', data: dataURL.split(',')[1] } }] }], generationConfig: { responseMimeType: 'application/json', temperature: 0.2 } })
-    });
-    const j = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(j.error?.message || `HTTP ${res.status}`);
-    const txt = (j.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join('').replace(/^\s*```(json)?|```\s*$/g, '');
-    const r = JSON.parse(txt);
+    const r = await window.erAI([{ text: prompt }, { inline_data: { mime_type: 'image/jpeg', data: dataURL.split(',')[1] } }], m => { out.innerHTML = `<p><span class="spin"></span>${esc(m)}</p>`; });
     const objs = Array.isArray(r.objects) ? r.objects : [];
     const n = v => typeof v === 'number' && v > 0 ? fmt(v) : '—';
     out.innerHTML = `<p>${esc(r.room)}</p><ul class="list">${objs.map(o => `<li><span>${esc(o.name)} <span style="color:var(--dim);font-size:13px">· ${esc(o.confidence || '')}</span></span><b>${n(o.width_m)} × ${n(o.height_m)}</b></li>`).join('') || '<li><span>No objects found</span></li>'}</ul>${r.tip ? `<p class="note">Tip: ${esc(r.tip)}</p>` : ''}<p class="note">AI sizes are estimates. Use Mark for real measurements.</p>`;
   } catch (e) {
-    out.innerHTML = `<p style="color:#fca5a5">AI request failed: ${esc(e.message)}</p><p class="note">Check your key and model name in Settings.</p>`;
+    out.innerHTML = `<p style="color:#fca5a5">AI request failed: ${esc(e.message)}</p>`;
   }
 }
 
 /* ---------- scan reset, demo ---------- */
+function cloudLook(live) { const m = cloud.material; m.vertexColors = !live; m.color.set(live ? 0x7dffb0 : 0xffffff); m.size = live ? .012 : .02; m.opacity = live ? .45 : .9; m.needsUpdate = true; }
 function clearScan() {
+  resetFrames(); dropMesh(); cloud.visible = true;
   count = 0; vox.clear(); minY = Infinity; maxY = -Infinity; geo.setDrawRange(0, 0);
   pathN = 0; pathGeo.setDrawRange(0, 0);
   while (meas.length) { const m = meas.pop(); for (const o of [m.m1, m.m2, m.line, m.label]) scene.remove(o); }
@@ -940,6 +1173,33 @@ function demoRoom(n, L = 4.3, W = 3.6, H = 2.5) {
   }
   return out;
 }
+/* demo: a pretend phone walks a pretend room, with realistic depth noise, through the same builder as a real scan */
+const DB = [ // x0,y0,z0,x1,y1,z1,color
+  [-1.1, 0, -1.8, 1.1, .45, -.95, [58, 98, 130]], [-1.1, .45, -1.8, 1.1, .9, -1.6, [48, 84, 115]], [-.05, 0, .15, .85, .42, .65, [150, 98, 56]],
+  [-2.15, 0, -.9, -1.75, 1.9, .3, [112, 74, 44]], [1.55, 0, 1.2, 2.1, .8, 1.75, [205, 200, 190]], [-.8, .8, 1.72, .5, 1.55, 1.8, [18, 20, 26]], [-.9, 0, 1.4, .6, .45, 1.8, [85, 60, 42]], [1.5, 0, -1.7, 1.95, .4, -1.3, [170, 80, 45]], [1.45, .4, -1.75, 2, 1.3, -1.25, [60, 120, 62]]];
+function demoHit(o, r) {
+  let t = Infinity, c = null, B = [-2.15, 0, -1.8, 2.15, 2.5, 1.8];
+  for (let k = 0; k < 3; k++) { const s = ((r[k] > 0 ? B[k + 3] : B[k]) - o[k]) / r[k]; if (s < t) { t = s; const h = [0, 1, 2].map(i => o[i] + r[i] * s);
+    c = k === 1 ? (r[1] < 0 ? (Math.hypot(h[0], h[2] * 1.3) < 1.3 ? [165, 60, 52] : ((h[2] * 6 | 0) + 20) % 2 ? [176, 134, 92] : [164, 122, 82]) : [236, 232, 224]) : [214, 206, 188];
+    if (k === 0 && r[0] > 0 && h[2] > .1 && h[2] < .95 && h[1] < 2.03) c = [120, 76, 48]; if (k === 2 && r[2] < 0 && Math.abs(h[0]) < .45 && h[1] > 1.2 && h[1] < 1.85) c = [230, 160, 60]; } }
+  for (const b of DB) { let a = 0, z = Infinity, ax = 0; for (let k = 0; k < 3; k++) { let p = (b[k] - o[k]) / r[k], q = (b[k + 3] - o[k]) / r[k]; if (p > q) [p, q] = [q, p]; if (p > a) { a = p; ax = k; } z = Math.min(z, q); }
+    if (a < z && a > 0 && a < t) { t = a; const h = ax === 1 ? 1.12 : ax ? 1 : .85; c = b[6].map(v => Math.min(255, v * h)); if (b === DB[3] && ax === 0) { const y = o[1] + r[1] * a, zz = o[2] + r[2] * a; c = y % .38 < .04 ? c : [[176, 58, 48], [52, 96, 140], [210, 170, 70], [70, 110, 78]][(Math.floor(zz * 14) + 40) % 4]; } } }
+  return [t, c];
+}
+function demoFrames(eye) {
+  const P = [1.9, .95, 0, 0], m = new THREE.Matrix4(), e = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), g = () => (Math.random() + Math.random() + Math.random() - 1.5) * .8;
+  const W = 67, H = 134;   // portrait phone
+  for (let n = 0; n < 180; n++) {
+    const a = n / 180 * Math.PI * 6, pitch = [-.75, -.1, .35][n / 60 | 0], pos0 = [Math.cos(a + 2.6 + (n >> 5)) * 1.1, eye + Math.sin(n) * .04, Math.sin(a + 2.6 + (n >> 5)) * .8];
+    e.set(...pos0); m.lookAt(e, new THREE.Vector3(pos0[0] + Math.cos(a), pos0[1] + pitch, pos0[2] + Math.sin(a)), up); m.setPosition(e);
+    const M = Float32Array.from(m.elements), D = new Uint16Array(W * H), blob = [g(), g(), g()];
+    const ray = (u, v) => { const x = (2 * u - 1) / P[0], y = (1 - 2 * v) / P[1]; return [0, 1, 2].map(k => M[k] * x + M[4 + k] * y - M[8 + k] || 1e-9); };
+    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const [d] = demoHit(pos0, ray((i + .5) / W, (j + .5) / H)); D[j * W + i] = 1000 * (d + d * d * (.012 * g() + .01 * blob[(i * 3 / W) | 0])); }
+    const f = { M, P: [...P], w: W, h: H, D, rgb: null };
+    if (n % 2 === 0) { f.cw = 160; f.ch = 320; f.rgb = new Uint8Array(160 * 320 * 3); for (let j = 0; j < 320; j++) for (let i = 0; i < 160; i++) f.rgb.set(demoHit(pos0, ray((i + .5) / 160, 1 - (j + .5) / 320))[1], (j * 160 + i) * 3); }
+    f.M[13] -= eye; FR.list.push(f);
+  }
+}
 function loadDemo() {
   clearScan();
   const eye = 1.4;
@@ -950,7 +1210,7 @@ function loadDemo() {
   addMarker(new THREE.Vector3(-1, .9 - eye, -W / 2 + .12)); addMarker(new THREE.Vector3(1, .9 - eye, -W / 2 + .12));
   addMarker(new THREE.Vector3(-.05, .46 - eye, .4)); addMarker(new THREE.Vector3(.85, .46 - eye, .4));
   closeSheet(); document.querySelectorAll('.toast').forEach(t => t.hidden = true);
-  showReview(); toast('Demo scan: a 4.3 × 3.6 m living room');
+  demoFrames(eye); finishScan();
 }
 $('demoBtn').onclick = loadDemo;
 $('startBtn').onclick = startAR;

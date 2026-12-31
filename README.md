@@ -9,7 +9,8 @@ Catalog what you own, or walk a room to map and measure it. One HTML file, no in
 - Live point cloud from ARCore depth (via WebXR), colored by distance
 - Center-crosshair distance readout, tap twice to measure
 - Top-down mini-map of walls and your path
-- Review: dollhouse 3D view, room length × width × height estimate
+- Solid 3D room painted with real camera colors: dollhouse, inside and from-above views, plus a height map
+- Review: room length × width × height estimate
 - Export the scan as `.ply` (Blender, MeshLab)
 - Optional AI snap with your own Gemini key (stored only on your phone)
 

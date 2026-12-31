@@ -1,9 +1,11 @@
 # Echoroom
 
-Walk a room, map it in 3D, measure it. One HTML file, no install.
+Catalog what you own, or walk a room to map and measure it. One HTML file, no install.
 
 **Open on an Android phone in Chrome:** https://dpapag77.github.io/echoroom/
 
+- **Catalog my stuff:** photo a room, AI names and prices what it sees, saved only on your phone
+- Check a room later for items it can't spot; mark missing; serial numbers, close-ups, PDF report, backup and restore
 - Live point cloud from ARCore depth (via WebXR), colored by distance
 - Center-crosshair distance readout, tap twice to measure
 - Top-down mini-map of walls and your path

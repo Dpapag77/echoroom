@@ -46,15 +46,16 @@ h1{font-size:44px;line-height:1.05;margin:0}
 /* AR overlay */
 #arui{position:fixed;inset:0;background:transparent;pointer-events:none;font-size:15px}
 #arui>*{pointer-events:auto}
-#readout{position:absolute;top:calc(12px + var(--sat));left:50%;transform:translateX(-50%);text-align:center;background:rgba(20,18,16,.72);backdrop-filter:blur(6px);border:1px solid rgba(255,255,255,.08);border-radius:18px;padding:8px 18px 10px;min-width:170px}
-#dist{font-size:40px;line-height:1.05;color:var(--hot2)}
+#readout{position:absolute;top:calc(12px + var(--sat));left:50%;transform:translateX(-50%);text-align:center;background:rgba(20,18,16,.72);backdrop-filter:blur(6px);border:1px solid rgba(255,255,255,.08);border-radius:18px;padding:8px 12px 10px;min-width:150px}
+#dist{font-size:26px;white-space:nowrap;line-height:1.05;color:var(--hot2)}
 #distsub{font-size:13px;color:var(--dim)}
 #chips{position:absolute;top:calc(12px + var(--sat));right:12px;display:flex;flex-direction:column;gap:6px;align-items:flex-end}
 .chip{font:500 13px "Chakra Petch",monospace;background:rgba(20,18,16,.72);border-radius:999px;padding:6px 10px;white-space:nowrap}
-#map{position:absolute;top:calc(12px + var(--sat));left:12px;width:118px;height:118px;border-radius:16px;background:rgba(20,18,16,.72);border:1px solid rgba(255,255,255,.08)}
+#map{position:absolute;top:calc(12px + var(--sat));left:12px;width:92px;height:92px;border-radius:16px;background:rgba(20,18,16,.72);border:1px solid rgba(255,255,255,.08)}
 #cross{position:absolute;left:50%;top:50%;width:44px;height:44px;margin:-22px 0 0 -22px;pointer-events:none!important}
 #cross::before,#cross::after{content:"";position:absolute;background:var(--hot2);box-shadow:0 0 0 1px rgba(0,0,0,.5)}
 #cross::before{left:21px;top:0;width:2px;height:44px}#cross::after{top:21px;left:0;height:2px;width:44px}
+#cross.busy::before,#cross.busy::after{background:#7dffb0}
 #meas{position:absolute;left:12px;right:12px;bottom:calc(150px + var(--sab));display:flex;flex-direction:column;gap:6px;align-items:flex-start}
 #meas .chip{font-size:15px}
 #bar{position:absolute;left:0;right:0;bottom:0;padding:12px 12px calc(12px + var(--sab));background:linear-gradient(transparent,rgba(20,18,16,.85) 35%);display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;align-items:end}
@@ -72,7 +73,7 @@ h1{font-size:44px;line-height:1.05;margin:0}
 @media(min-width:900px){#panel{left:auto;top:0;width:400px;max-height:none;border-radius:0;border-left:1px solid var(--line);border-top:0;padding-top:calc(16px + var(--sat))}#rtop{right:400px}}
 .room{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:14px}
 .room div{background:#161412;border:1px solid var(--line);border-radius:14px;padding:10px}
-.room b{display:block;font:700 22px "Chakra Petch",monospace;color:var(--hot2);white-space:nowrap}
+.room b{display:block;font:700 16px "Chakra Petch",monospace;color:var(--hot2);white-space:nowrap;letter-spacing:-.03em}
 .room span{font-size:13px;color:var(--dim)}
 .note{font-size:13px;color:var(--dim);margin:0 0 14px}
 ul.list{list-style:none;margin:0 0 14px;padding:0}
@@ -163,14 +164,13 @@ window.erAI = async (parts, say) => {
 <canvas id="gl" hidden></canvas>
 
 <section id="home" class="screen">
-  <div id="hero"><canvas id="heroCv"></canvas><div class="tag">near ▸ hot · far ▸ violet · v2.1</div></div>
+  <div id="hero"><canvas id="heroCv"></canvas><div class="tag">v2.2</div></div>
   <h1>Echoroom</h1>
   <p class="lede">Photograph a room and get a priced list of what's in it, so you can prove what you own if something goes missing. Or walk around to measure it and map it in 3D.</p>
   <div class="row"><button class="go" id="invBtn">Catalog my stuff</button></div>
   <div id="support">Checking AR support…</div>
   <div class="row"><button id="startBtn" disabled>Measure and map in 3D</button></div>
   <div class="row"><button id="demoBtn">Try a demo scan</button><button id="setBtn">Settings</button></div>
-  <div><div class="ramp"></div><div class="rampl"><span>0.3 m</span><span>distance</span><span>4.5 m</span></div></div>
 </section>
 
 <div id="arui" hidden>
@@ -181,7 +181,7 @@ window.erAI = async (parts, say) => {
   <div id="meas"></div>
   <div id="bar">
     <div style="display:grid;gap:10px"><button class="sm" id="aiBtn">AI snap</button><button class="sm" id="undoBtn">Undo</button></div>
-    <button id="markBtn">Mark</button>
+    <button id="markBtn">Mark start</button>
     <div style="display:grid;gap:10px"><button class="sm" id="pauseBtn">Pause</button><button class="sm" id="doneBtn">Done</button></div>
   </div>
 </div>
@@ -475,14 +475,15 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const store = { get(k, d) { try { return localStorage.getItem(k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
 addEventListener('er-key', () => { S.key = store.get('er.key', ''); });
-const S = { units: store.get('er.units', 'm'), color: 'dist', look: store.get('er.look', 'real'), key: store.get('er.key', ''), model: store.get('er.model', 'gemini-flash-latest') };
+const S = { units: store.get('er.units2', 'ft'), color: 'dist', look: store.get('er.look', 'real'), key: store.get('er.key', ''), model: store.get('er.model', 'gemini-flash-latest') };
 
 /* ---------- units ---------- */
-function fmt(m) {
+function fmt(m, u = S.units) {
   if (!isFinite(m)) return '—';
-  if (S.units === 'ft') { const t = m * 39.3701; let f = Math.floor(t / 12), i = Math.round(t - f * 12); if (i === 12) { f++; i = 0; } return `${f}′ ${i}″`; }
+  if (u === 'ft') { const t = Math.round(m * 39.3701), f = Math.floor(t / 12), i = t % 12; return f ? `${f} ft ${i} in` : `${i} in`; }
   return m < 1 ? `${Math.round(m * 100)} cm` : `${m.toFixed(2)} m`;
 }
+const other = m => fmt(m, S.units === 'ft' ? 'm' : 'ft');
 const fmtArea = a => S.units === 'ft' ? `${Math.round(a * 10.7639)} ft²` : `${a.toFixed(1)} m²`;
 
 /* ---------- color ramp (inferno: near = hot) ---------- */
@@ -569,12 +570,12 @@ function paintLabel(c, tex, text) {
   const g = c.getContext('2d'); g.clearRect(0, 0, c.width, c.height);
   g.fillStyle = 'rgba(20,18,16,.88)'; g.beginPath(); g.roundRect(4, 4, c.width - 8, c.height - 8, 28); g.fill();
   g.strokeStyle = '#ff7a1a'; g.lineWidth = 4; g.stroke();
-  g.fillStyle = '#fcd34d'; g.font = '700 58px "Chakra Petch", monospace'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillStyle = '#fcd34d'; g.font = '700 50px "Chakra Petch", monospace'; g.textAlign = 'center'; g.textBaseline = 'middle';
   g.fillText(text, c.width / 2, c.height / 2 + 2); tex.needsUpdate = true;
 }
 function dot(p) { const m = new THREE.Mesh(sphereGeo, sphereMat); m.position.copy(p); scene.add(m); return m; }
 function addMarker(p) {
-  if (!pending) { pending = { p: p.clone(), mesh: dot(p) }; toast('Now aim at the second point'); renderMeas(); return; }
+  if (!pending) { pending = { p: p.clone(), mesh: dot(p) }; toast('Start set. Now aim at the other end'); renderMeas(); return; }
   const a = pending.p, b = p.clone(), d = a.distanceTo(b);
   const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([a, b]), new THREE.LineBasicMaterial({ color: 0xff7a1a })); line.frustumCulled = false; scene.add(line);
   const label = makeLabel(fmt(d)); label.position.copy(a).add(b).multiplyScalar(0.5); label.position.y += 0.06; scene.add(label);
@@ -591,7 +592,8 @@ function undo() {
 function relabel() { for (const m of meas) paintLabel(m.label.userData.cv, m.label.userData.tex, fmt(m.d)); }
 function renderMeas() {
   const recent = meas.slice(-3).map((m, i) => `<div class="chip">#${meas.length - Math.min(3, meas.length) + i + 1} · ${fmt(m.d)}</div>`).join('');
-  $('meas').innerHTML = recent + (pending ? '<div class="chip">● point A set</div>' : '');
+  markLabel();
+  $('meas').innerHTML = recent + (pending ? '<div class="chip">● start set</div>' : '');
 }
 
 /* ---------- toast & sheet (move into the visible root while in AR) ---------- */
@@ -612,7 +614,7 @@ function closeSheet() { document.querySelectorAll('.sheet,.scrim').forEach(e => 
 
 function openSettings() {
   const sh = openSheet(`<h2>Settings</h2>
-    <label>Units</label><div class="seg" id="uSeg"><button data-u="m">Metric</button><button data-u="ft">Feet + inches</button></div>
+    <label>Units</label><div class="seg" id="uSeg"><button data-u="ft">Feet + inches</button><button data-u="m">Metric</button></div>
     <label for="kIn">Gemini API key (for AI snap)</label><input id="kIn" type="password" autocomplete="off" placeholder="Paste key from aistudio.google.com" value="${esc(S.key)}">
     <label for="mIn">Gemini model</label><input id="mIn" value="${esc(S.model)}">
     <p class="note" style="margin-top:10px">The key stays on this phone. Photos go to Google only when you tap an AI button.</p>
@@ -622,7 +624,7 @@ function openSettings() {
   sh.querySelector('#sClose').onclick = closeSheet;
   sh.querySelector('#sSave').onclick = () => {
     S.key = sh.querySelector('#kIn').value.trim(); S.model = sh.querySelector('#mIn').value.trim() || 'gemini-flash-latest';
-    store.set('er.units', S.units); store.set('er.key', S.key); store.set('er.model', S.model);
+    store.set('er.units2', S.units); store.set('er.key', S.key); store.set('er.model', S.model);
     relabel(); renderMeas(); if (mode === 'review') renderReview(); closeSheet(); toast('Saved');
   };
 }
@@ -652,12 +654,12 @@ async function startAR() {
   scene.background = null; canvas.hidden = false; cloudLook(true); $('home').hidden = true; $('review').hidden = true;
   controls.enabled = false; pathLine.visible = false; if (roomBox) roomBox.visible = false;
   session.addEventListener('end', onEnd);
-  session.addEventListener('select', () => doMark());
   try { await renderer.xr.setSession(session); }
   catch (e) { startErr = 'Could not start the 3D view: ' + e.message; const s = session; if (s) s.end().catch(() => {}); return; }
   if (!session) return;
   refSpace = renderer.xr.getReferenceSpace();
-  try { const viewer = await session.requestReferenceSpace('viewer'); hitSrc = await session.requestHitTestSource({ space: viewer }); }
+  try { const viewer = await session.requestReferenceSpace('viewer'); 
+    try { hitSrc = await session.requestHitTestSource({ space: viewer, entityTypes: ['plane', 'point'] }); } catch { hitSrc = await session.requestHitTestSource({ space: viewer }); } }
   catch { hitSrc = null; toast('Surface detection unavailable; using depth only'); }
   if (camAccess && window.XRWebGLBinding) try { glBinding = new XRWebGLBinding(session, renderer.getContext()); } catch { glBinding = null; }
   for (const m of meas) m.label.scale.set(0.24, 0.084, 1);
@@ -665,7 +667,7 @@ async function startAR() {
   toast(depthOn ? 'Green dots mark what is captured. Go slowly, floor to ceiling' : 'Depth off on this browser: mapping from surfaces only');
 }
 function onEnd() {
-  session = null; hitSrc = null; glBinding = null; reticle.visible = false; rubber.visible = false;
+  stopTaking(); doneAsked = false; session = null; hitSrc = null; glBinding = null; reticle.visible = false; rubber.visible = false;
   if (pending) { scene.remove(pending.mesh); pending = null; }
   $('arui').hidden = true; closeSheet();
   setTimeout(() => {   // let three.js finish leaving XR first
@@ -674,9 +676,28 @@ function onEnd() {
 }
 $('arui').addEventListener('beforexrselect', e => { if (e.target.closest('button,.sheet,.scrim,#map,.chip')) e.preventDefault(); });
 
+/* Mark = watch the aim point for a moment and use the middle reading, instead of trusting one frame */
+let taking = null, lastMark = 0, doneAsked = false;
 function doMark() {
-  if (!target.valid) { toast('Aim the crosshair at a surface first'); return; }
-  addMarker(target.p);
+  const t = performance.now(); if (taking || t - lastMark < 600) return;
+  lastMark = t; doneAsked = false; taking = { t, pts: [] }; $('cross').classList.add('busy'); $('markBtn').textContent = 'Hold…';
+}
+function stopTaking() { taking = null; $('cross').classList.remove('busy'); markLabel(); }
+function markLabel() { $('markBtn').textContent = pending ? 'Mark end' : 'Mark start'; }
+function takeSample(tracking) {
+  const age = performance.now() - taking.t;
+  if (tracking && target.valid) taking.pts.push(target.p.clone());
+  if (age > 300 && taking.pts.length >= 5) {
+    const mid = k => taking.pts.map(p => p[k]).sort((a, b) => a - b)[taking.pts.length >> 1], p = new THREE.Vector3(mid('x'), mid('y'), mid('z'));
+    if (pending && p.distanceTo(pending.p) < .03) { stopTaking(); toast('That\'s the same spot as your start. Aim at the other end, then tap Mark end'); return; }
+    addMarker(p); stopTaking();
+  } else if (age > 3000) { const n = !tracking; stopTaking(); toast(n ? 'The phone lost its place. Move slowly for a second, then try again' : 'Can\'t read that spot. Get within 10 feet, or aim just beside it if it\'s shiny, black or glass'); }
+}
+/* depth at the crosshair; if that exact spot is blank, use its close neighbors */
+function aimDepth(di) {
+  const ok = d => d > .2 && d < 8, d = readDepth(di, .5, .5); if (ok(d)) return d;
+  const a = []; for (const r of [.012, .025, .04]) { for (let k = 0; k < 8; k++) { const q = readDepth(di, .5 + r * Math.cos(k * Math.PI / 4), .5 + r * .5 * Math.sin(k * Math.PI / 4)); if (ok(q)) a.push(q); } if (a.length >= 4) break; }
+  return a.length >= 3 ? a.sort((x, y) => x - y)[a.length >> 1] : 0;
 }
 
 /* depth sampling */
@@ -978,14 +999,14 @@ function step(t, frame) {
       let di = null;
       if (depthOn) { try { di = frame.getDepthInformation(view); } catch { di = null; } }
       if (di) {
-        const d = readDepth(di, 0.5, 0.5);
+        const d = aimDepth(di);
         if (d > 0.2 && d < 8) {
           unproject(view, 0.5, 0.5, d, centerPt);
-          // trust depth when something sits in front of the detected plane
-          if (!target.valid || centerPt.distanceTo(camPos) < target.p.distanceTo(camPos) - 0.12) { target.p.copy(centerPt); target.valid = true; target.src = 'depth'; }
+          // the flat-surface reading is steadier, but only when the depth sensor agrees with it
+          const a = centerPt.distanceTo(camPos); if (!target.valid || Math.abs(a - target.p.distanceTo(camPos)) > .06 + .05 * a) { target.p.copy(centerPt); target.valid = true; target.src = 'depth'; }
         }
       }
-      const tracking = !pose.emulatedPosition;
+      const tracking = !pose.emulatedPosition; if (taking) takeSample(tracking);
       if (!paused && tracking && t - lastSample > 110) {
         lastSample = t;
         if (di) { sampleDepth(view, di); captureFrame(view, di); }
@@ -997,8 +1018,8 @@ function step(t, frame) {
       if (aiPending) { aiPending = false; const url = grabCamera(view); if (url) analyze(url, depthContext(view, di)); else toast('Camera image unavailable here. Use Catalog instead'); }
       if (t - lastUI > 100) {
         lastUI = t;
-        $('dist').textContent = target.valid ? fmt(target.p.distanceTo(camPos)) : '—';
-        $('distsub').textContent = !tracking ? 'tracking lost: move slowly' : target.valid ? (target.src === 'depth' ? 'to object ahead' : 'to surface') : 'aim at a surface';
+        $('dist').textContent = target.valid ? fmt(target.p.distanceTo(pending ? pending.p : camPos)) : '—';
+        $('distsub').textContent = !tracking ? 'lost its place: move slowly' : !target.valid ? 'can\'t read this spot' : pending ? 'from your start point' : 'from you to there';
         $('ptsChip').textContent = `${count.toLocaleString()} pts${paused ? ' · paused' : ''}`;
       }
       if (t - lastMap > 400) { lastMap = t; drawMap(); }
@@ -1032,10 +1053,10 @@ function drawMap() {
 }
 
 /* ---------- AR buttons ---------- */
-$('markBtn').onclick = doMark;
+$('markBtn').onpointerdown = doMark; $('markBtn').onclick = doMark;   // fires on touch, so a shaky finger still counts; repeats are ignored
 $('undoBtn').onclick = undo;
 $('pauseBtn').onclick = () => { paused = !paused; $('pauseBtn').textContent = paused ? 'Resume' : 'Pause'; toast(paused ? 'Capture paused. Measuring still works' : 'Capturing'); };
-$('doneBtn').onclick = () => session && session.end();
+$('doneBtn').onclick = () => { if (!session) return; if (pending && !doneAsked) { doneAsked = true; toast('That measurement has no end yet. Mark the end, or tap Done again to drop it'); return; } session.end(); };
 $('aiBtn').onclick = () => {
   if (!S.key) { toast('Add your Gemini key in Settings (home or review screen)'); return; }
   if (!camAccess) { toast('This browser blocks the camera inside AR. Use Catalog instead'); return; }
@@ -1090,10 +1111,10 @@ function fitView() {
 function renderReview() {
   $('rstats').textContent = `${mesh ? 'Solid 3D' + (painted ? ', real colors' : '') : count.toLocaleString() + ' points'} · ${meas.length} measurement${meas.length === 1 ? '' : 's'}`;
   $('roomBox').innerHTML = room && room.L > 0.8 && room.W > 0.8
-    ? `<div class="room"><div><b>${fmt(room.L)}</b><span>length</span></div><div><b>${fmt(room.W)}</b><span>width</span></div><div><b>${fmt(room.H)}</b><span>height</span></div></div>
+    ? `<div class="room"><div><b>${fmt(room.L)}</b><span>length<br>${other(room.L)}</span></div><div><b>${fmt(room.W)}</b><span>width<br>${other(room.W)}</span></div><div><b>${fmt(room.H)}</b><span>height<br>${other(room.H)}</span></div></div>
        <p class="note">Room ≈ ${fmtArea(room.L * room.W)} floor, estimated from the walls you swept so far. Sweep every wall and the ceiling for a better fit.</p>`
     : `<p class="note">Not enough walls captured for a room estimate. Next time, sweep each wall slowly from about 1–2 m away.</p>`;
-  $('rlist').innerHTML = meas.length ? meas.map((m, i) => `<li><span>Measurement ${i + 1}</span><b>${fmt(m.d)}</b></li>`).join('') : '<li><span>No measurements. Tap Mark twice during a scan.</span></li>';
+  $('rlist').innerHTML = meas.length ? meas.map((m, i) => `<li><span>Measurement ${i + 1}</span><b>${fmt(m.d)} <span style="font-weight:400;color:var(--dim)">(${other(m.d)})</span></b></li>`).join('') : '<li><span>No measurements. During a scan, tap Mark start, aim at the other end, then tap Mark end.</span></li>';
   $('colorSeg').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.c === S.look));
 }
 $('colorSeg').onclick = e => { const c = e.target.dataset.c; if (!c) return; S.look = c; store.set('er.look', c); paintMesh(); if (!mesh) { S.color = c === 'height' ? 'height' : 'dist'; recolorAll(); } renderReview(); };
@@ -1124,7 +1145,7 @@ $('plyBtn').onclick = () => {
 $('copyBtn').onclick = async () => {
   const lines = ['Echoroom scan ' + new Date().toLocaleString()];
   if (room && room.L > 0.8) lines.push(`Room approx ${fmt(room.L)} x ${fmt(room.W)}, height ${fmt(room.H)}, floor ${fmtArea(room.L * room.W)}`);
-  meas.forEach((m, i) => lines.push(`Measurement ${i + 1}: ${fmt(m.d)}`));
+  meas.forEach((m, i) => lines.push(`Measurement ${i + 1}: ${fmt(m.d)} (${other(m.d)})`));
   const txt = lines.join('\n');
   try { await navigator.clipboard.writeText(txt); toast('Copied'); } catch { openSheet(`<h2>Measurements</h2><pre style="white-space:pre-wrap">${esc(txt)}</pre><button id="cx">Close</button>`).querySelector('#cx').onclick = closeSheet; }
 };
